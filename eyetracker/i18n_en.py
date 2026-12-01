@@ -100,7 +100,6 @@ EN = {
     "взгляд: {state}": "gaze: {state}",
     "на экране": "on screen",
     "не на экране": "off screen",
-    "мимо экрана": "off screen",
 
     # ------------------------------------------------------- движок, камера
     "Камера «{source}» недоступна": "Camera “{source}” is not available",
@@ -384,28 +383,15 @@ EN = {
     "Взгляд считается вернувшимся через:": "Gaze is considered returned after:",
     "Пропажа лица из кадра (отвернулся) = взгляд не на экране": "Face lost from view (turned away) = gaze off screen",
     "Закрытые глаза = взгляд не на экране": "Closed eyes = gaze off screen",
-    "Зона экрана (градусы относительно направления на камеру)": "Screen zone (degrees relative to the camera direction)",
     "По горизонтали от:": "Horizontal from:",
     "По горизонтали до:": "Horizontal to:",
     "По вертикали от (вниз):": "Vertical from (down):",
     "По вертикали до (вверх):": "Vertical to (up):",
     "Допуск:": "Tolerance:",
     "Коэффициент поворота глаз:": "Eye rotation factor:",
-    "Калибровать…": "Calibrate…",
-    "Сбросить к значениям по умолчанию": "Reset to defaults",
     "Сейчас:": "Now:",
-    "Камера расположена по центру верхней кромки, поэтому при взгляде на экран угол "
-    "по вертикали отрицательный. Калибровка (5 точек) настраивает зону под конкретного "
-    "пользователя и монитор — выполните её сидя в обычном рабочем положении.":
-        "The camera is at the center of the top edge, so the vertical angle is negative when looking at the "
-        "screen. Calibration (5 points) adjusts the zone to the specific user and monitor — do it sitting in "
-        "your usual working position.",
-    "Зона откалибрована": "Zone calibrated",
-    "Калибровка не выполнялась (используются значения по умолчанию)": "Not calibrated (default values are used)",
     "Камера не работает или контроль приостановлен.": "The camera is not working or monitoring is paused.",
     "Калибровка не выполнена": "Calibration failed",
-    "Зона экрана: по горизонтали {y1:+.0f}…{y2:+.0f}°, по вертикали {p1:+.0f}…{p2:+.0f}°.\nНажмите «Применить».":
-        "Screen zone: horizontal {y1:+.0f}…{y2:+.0f}°, vertical {p1:+.0f}…{p2:+.0f}°.\nPress “Apply”.",
     "по горизонтали {yaw:+.1f}°, по вертикали {pitch:+.1f}° — {where}{closed}; стадия: {stage}":
         "horizontal {yaw:+.1f}°, vertical {pitch:+.1f}° — {where}{closed}; stage: {stage}",
     "Рамка": "Frame",
@@ -556,4 +542,54 @@ EN = {
     "текущей вкладке.":
         "Choose a section or a setting on the left, or use the search. Help for any setting also appears when "
         "you hover the mouse over it, and the F1 key opens help for the current tab.",
+
+    # --------------------------------------------------------- мониторы
+    "Мониторы": "Monitors",
+    "Конфигурация мониторов: {n} — {names}.": "Monitor configuration: {n} — {names}.",
+    "Изменилась конфигурация мониторов: {n} — {names}": "The monitor configuration changed: {n} — {names}",
+    "Для правильного контроля взгляда выполните калибровку каждого монитора, на котором контролируется взгляд "
+    "({n}): на каждом мониторе по очереди появятся 5 точек, около 15 секунд на монитор.":
+        "For correct gaze control, calibrate each monitor where the gaze is monitored ({n}): 5 dots will "
+        "appear on each monitor in turn, about 15 seconds per monitor.",
+    "{app} — мониторы": "{app} — monitors",
+    "Калибровать сейчас": "Calibrate now",
+    "Позже": "Later",
+    "Выполнена калибровка взгляда: {names}": "Gaze calibration completed: {names}",
+    "Пока калибровка не выполнена, контроль взгляда приостановлен.":
+        "Until calibration is done, gaze control is paused.",
+    "Изменилась конфигурация мониторов — нужна калибровка взгляда":
+        "The monitor configuration changed — gaze calibration is needed",
+    "контроль взгляда приостановлен: нужна калибровка мониторов": "gaze control paused: monitor calibration needed",
+    "Монитор {i} из {n}: {name}": "Monitor {i} of {n}: {name}",
+    "Калибровать все мониторы…": "Calibrate all monitors…",
+    "Калибровать выбранный…": "Calibrate selected…",
+    "Сбросить калибровку выбранного": "Reset selected calibration",
+    "Выбранный монитор откалиброван; ниже — его зона взгляда.":
+        "The selected monitor is calibrated; its gaze zone is shown below.",
+    "Выбранный монитор не откалиброван; ниже — зона по умолчанию.":
+        "The selected monitor is not calibrated; the default zone is shown below.",
+    "Откалиброваны мониторы: {names}.\nНажмите «Применить».": "Calibrated monitors: {names}.\nPress “Apply”.",
+    "Отметьте мониторы, на которых контролируется взгляд: взгляд на любой из них — «на экране». Взгляд на "
+    "монитор без отметки вызывает предупреждения так же, как взгляд мимо мониторов. Должен быть отмечен хотя бы "
+    "один монитор. При подключении, отключении или изменении мониторов программа сама предложит калибровку.":
+        "Check the monitors where the gaze is monitored: looking at any of them counts as “on screen”. Looking at "
+        "an unchecked monitor triggers the warnings just like looking past the monitors. At least one monitor "
+        "must be checked. When monitors are connected, disconnected or changed, the program offers calibration "
+        "by itself.",
+    "Зона — углы взгляда (градусы относительно направления на камеру), при которых взгляд направлен на выбранный "
+    "монитор; задаётся калибровкой (5 точек на мониторе). Камера над экраном, поэтому взгляд вниз — "
+    "отрицательные углы. Калибруйте сидя в обычном рабочем положении.":
+        "The zone is the range of gaze angles (degrees relative to the camera direction) at which the gaze is "
+        "directed at the selected monitor; it is set by calibration (5 dots on the monitor). The camera is above "
+        "the screen, so looking down means negative angles. Calibrate sitting in your usual working position.",
+    "откалиброван": "calibrated",
+    ", основной": ", primary",
+    "Должен быть включён хотя бы один монитор.": "At least one monitor must be enabled.",
+    "Мониторы не обнаружены — используется зона по умолчанию.": "No monitors detected — the default zone is used.",
+    "зона по умолчанию — рекомендуется калибровка": "default zone — calibration recommended",
+    "мимо мониторов": "past the monitors",
+    "нужна калибровка": "calibration needed",
+    "не контролируется": "not monitored",
+    "на исключённом мониторе {name}": "on the excluded monitor {name}",
+    "на мониторе {name}": "on monitor {name}",
 }

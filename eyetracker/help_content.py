@@ -337,40 +337,68 @@ SECTIONS: List[Tuple[str, str, str, List[HelpItem]]] = [
            "On — eyes closed for a long time count as looking away (e.g. dozing off). Normal blinking has no "
            "effect.",
            "gaze.eyes_closed_is_away", "closed_away"),
+         H("Мониторы",
+           "Список подключённых мониторов. Отмеченные — мониторы, на которых контролируется взгляд: взгляд "
+           "на любой из них считается «на экране», тревоги нет. Взгляд на монитор без отметки вызывает "
+           "предупреждения (рамка, звук, письмо) так же, как взгляд мимо мониторов. Хотя бы один монитор "
+           "должен быть отмечен. Программа сама следит за подключением, отключением и изменением мониторов "
+           "и при каждом изменении предлагает калибровку. Если мониторов два и больше и какой-то отмеченный "
+           "монитор не откалиброван, контроль взгляда приостанавливается до калибровки (без ложных тревог); "
+           "это записывается в журнал. Мониторы различаются по разъёму, производителю, модели и серийному "
+           "номеру; после смены разрешения калибровку нужно повторить.",
+           "The list of connected monitors. Checked monitors are the ones where the gaze is monitored: looking "
+           "at any of them counts as “on screen”, no alarm. Looking at an unchecked monitor triggers the warnings "
+           "(frame, sound, e-mail) just like looking past the monitors. At least one monitor must be checked. "
+           "The program tracks monitors being connected, disconnected or changed and offers calibration after "
+           "every change. With two or more monitors, if a checked monitor is not calibrated, gaze control is "
+           "paused until calibration (no false alarms); this is recorded in the journal. Monitors are "
+           "identified by connector, manufacturer, model and serial number; calibration must be repeated after "
+           "a resolution change.",
+           "gaze.monitors", "monitor_list"),
+         H("Калибровать все мониторы…",
+           "Калибровка каждого отмеченного монитора по очереди: на мониторе появляются 5 точек (центр и углы), "
+           "на которые нужно посмотреть, около 15 секунд на монитор. Выполняйте сидя в обычном рабочем "
+           "положении; затем нажмите «Применить». Калибровка, предложенная программой после изменения "
+           "мониторов, сохраняется сразу.",
+           "Calibrates each checked monitor in turn: 5 dots (center and corners) appear on the monitor for you to "
+           "look at, about 15 seconds per monitor. Do it sitting in your usual working position; then press "
+           "“Apply”. Calibration offered by the program after a monitor change is saved immediately."),
+         H("Калибровать выбранный…", "Калибровка только монитора, выбранного в списке.",
+           "Calibrates only the monitor selected in the list."),
+         H("Сбросить калибровку выбранного",
+           "Возвращает выбранному монитору зону по умолчанию и снимает отметку «откалиброван».",
+           "Returns the selected monitor to the default zone and clears its “calibrated” status."),
          H("По горизонтали от:",
-           "Левая граница зоны «взгляд на экране» в градусах (влево — отрицательные). Обычно задаётся "
-           "калибровкой, а не вручную.",
-           "Left boundary of the “gaze on screen” zone in degrees (left is negative). Usually set by "
-           "calibration rather than manually.",
-           "gaze.zone_yaw_min", "yaw_min", unit="°"),
-         H("По горизонтали до:", "Правая граница зоны «взгляд на экране» в градусах.",
-           "Right boundary of the “gaze on screen” zone in degrees.", "gaze.zone_yaw_max", "yaw_max", unit="°"),
+           "Зона взгляда выбранного монитора: левая граница в градусах (влево — отрицательные). Задаётся "
+           "калибровкой; ручная правка тоже считается настройкой зоны.",
+           "Gaze zone of the selected monitor: left boundary in degrees (left is negative). Set by calibration; "
+           "editing it manually also counts as configuring the zone.",
+           None, "yaw_min", unit="°"),
+         H("По горизонтали до:", "Зона выбранного монитора: правая граница в градусах.",
+           "Zone of the selected monitor: right boundary in degrees.", None, "yaw_max", unit="°"),
          H("По вертикали от (вниз):",
-           "Нижняя граница зоны в градусах. Камера над экраном, поэтому взгляд на экран — это отрицательные углы.",
-           "Lower boundary of the zone in degrees. The camera is above the screen, so looking at the screen means "
-           "negative angles.", "gaze.zone_pitch_min", "pitch_min", unit="°"),
-         H("По вертикали до (вверх):", "Верхняя граница зоны в градусах.", "Upper boundary of the zone in degrees.",
-           "gaze.zone_pitch_max", "pitch_max", unit="°"),
+           "Зона выбранного монитора: нижняя граница в градусах. Камера над экраном, поэтому взгляд на экран — "
+           "отрицательные углы.",
+           "Zone of the selected monitor: lower boundary in degrees. The camera is above the screen, so looking "
+           "at the screen means negative angles.", None, "pitch_min", unit="°"),
+         H("По вертикали до (вверх):", "Зона выбранного монитора: верхняя граница в градусах.",
+           "Zone of the selected monitor: upper boundary in degrees.", None, "pitch_max", unit="°"),
          H("Допуск:",
-           "Запас в градусах вокруг зоны экрана. Больше — меньше ложных предупреждений, но взгляд чуть мимо "
-           "экрана не будет замечен.",
-           "Margin in degrees around the screen zone. More means fewer false warnings, but looking slightly past "
-           "the screen will not be noticed.", "gaze.zone_margin", "zone_margin", unit="°"),
+           "Запас в градусах вокруг зон мониторов. Взгляд относится к ближайшему монитору в пределах допуска: "
+           "больше допуск — меньше ложных предупреждений, но взгляд чуть мимо мониторов не будет замечен.",
+           "Margin in degrees around the monitor zones. The gaze is assigned to the nearest monitor within the "
+           "margin: a larger margin means fewer false warnings, but looking slightly past the monitors will "
+           "not be noticed.", "gaze.zone_margin", "zone_margin", unit="°"),
          H("Коэффициент поворота глаз:",
            "Насколько смещение радужки переводится в поворот взгляда. Менять обычно не нужно — калибровка "
            "учитывает особенности пользователя.",
            "How strongly the iris displacement translates into gaze rotation. Usually there is no need to change "
            "it — calibration accounts for the user's specifics.", "gaze.eye_gain", "eye_gain"),
-         H("Калибровать…",
-           "Настройка зоны экрана под пользователя и монитор: сядьте как обычно и посмотрите на 5 точек на "
-           "экране. Выполните после установки, смены монитора, положения камеры или рабочего места; затем "
-           "нажмите «Применить».",
-           "Adjusts the screen zone to the user and monitor: sit as usual and look at 5 dots on the screen. Do it "
-           "after installation and after changing the monitor, camera position or workplace; then press "
-           "“Apply”."),
          H("Сейчас:",
-           "Текущие углы взгляда и попадает ли он в зону экрана — удобно для проверки калибровки.",
-           "Current gaze angles and whether they fall into the screen zone — handy for checking the calibration."),
+           "Текущие углы взгляда и монитор, на который он направлен (или «мимо мониторов») — удобно для проверки "
+           "калибровки.",
+           "Current gaze angles and the monitor it is directed at (or “past the monitors”) — handy for checking "
+           "the calibration."),
          H("Толщина:", "Толщина красной рамки по краям экрана.", "Thickness of the red frame around the screen edges.",
            "gaze.border_width", "border_w", unit=" px"),
          H("Цвет:", "Цвет рамки.", "Frame color.", "gaze.border_color", "border_color"),

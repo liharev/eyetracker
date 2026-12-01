@@ -7,6 +7,7 @@ import time
 from typing import Optional
 
 from . import APP_ID, auth, autostart, i18n, icons, paths, theme
+from . import monitors as mon
 from . import sound as sound_mod
 from .config import Config, ConfigStore
 from .engine import Engine, EngineStatus
@@ -50,6 +51,7 @@ class TrayApp(QtCore.QObject):
         self.scheduler = DigestScheduler(lambda: self.cfg, self.store, self.mailer,
                                          paths.data_dir() / "state.json")
         self.engine = Engine(cfg, self.db, self.dispatcher, allow_download=allow_download)
+        self.monitors = mon.Resolution()     # мониторы и их зоны взгляда (заполняется в start)
         self.sound = sound_mod.SoundPlayer()
         g = cfg.gaze
         self.overlay = BorderOverlay(g.border_width, g.border_color, g.blink_interval_ms, self)
@@ -103,6 +105,125 @@ class TrayApp(QtCore.QObject):
         self.scheduler.start()
         self._daily()
         self.publish_system("app_started", tr("{app} запущен (Qt: {qt})", app=app_name(), qt=QT_API))
+        # мониторы: отслеживание изменений и калибровка зоны взгляда для каждого
+        from .ui.screens import ScreenWatcher, current_screens
+
+        self._prompt = None
+        self._calibration = None
+        self._remind = QtCore.QTimer(self)
+        self._remind.setSingleShot(True)
+        self._remind.setInterval(15 * 60 * 1000)
+        self._remind.timeout.connect(lambda: self.prompt_calibration(reminder=True))
+        self.watcher = ScreenWatcher(self)
+        self.watcher.changed.connect(self._on_screens_changed)
+        res = self.update_monitors(current_screens())
+        if self.cfg.gaze.enabled and res.suspended:
+            QtCore.QTimer.singleShot(3000, self.prompt_calibration)
+
+    # -------------------------------------------------------------- мониторы
+    def update_monitors(self, screens=None) -> "mon.Resolution":
+        """Зоны взгляда подключённых мониторов → движку; True в suspended — нужна калибровка."""
+        from .ui.screens import current_screens
+
+        screens = current_screens() if screens is None else screens
+        if mon.sync_entries(self.cfg, screens):
+            self.save_config()
+        self.monitors = mon.resolve(self.cfg, screens)
+        self.engine.set_monitors(self.monitors.zones, self.monitors.suspended)
+        if not self.monitors.suspended:
+            self._remind.stop()
+        return self.monitors
+
+    def _on_screens_changed(self, screens) -> None:
+        res = self.update_monitors(screens)
+        names = ", ".join(f"{s.label} ({s.width}×{s.height})" for s in screens) or "—"
+        self.publish_system("monitors_changed", tr("Изменилась конфигурация мониторов: {n} — {names}",
+                                                   n=len(screens), names=names),
+                            {"monitors": [s.key for s in screens], "suspended": res.suspended})
+        if self._settings is not None:
+            self._settings.reload_monitors()
+        if self.cfg.gaze.enabled:
+            self.prompt_calibration()
+
+    def prompt_calibration(self, reminder: bool = False) -> None:
+        """Предложить калибровку каждого монитора (после изменения состава мониторов)."""
+        if self._prompt is not None or self._calibration is not None or not self.cfg.gaze.enabled:
+            return
+        res = self.monitors
+        if reminder and not res.suspended:
+            return
+        enabled = [s for s in res.screens if self.cfg.gaze.monitors.get(s.key) and self.cfg.gaze.monitors[s.key].enabled]
+        text = tr("Конфигурация мониторов: {n} — {names}.", n=len(res.screens),
+                  names=", ".join(s.label for s in res.screens) or "—")
+        text += "\n\n" + tr("Для правильного контроля взгляда выполните калибровку каждого монитора, на котором "
+                             "контролируется взгляд ({n}): на каждом мониторе по очереди появятся 5 точек, "
+                             "около 15 секунд на монитор.", n=len(enabled))
+        if res.suspended:
+            text += "\n\n" + tr("Пока калибровка не выполнена, контроль взгляда приостановлен.")
+        box = QtWidgets.QMessageBox(QtWidgets.QMessageBox.Icon.Question, tr("{app} — мониторы", app=app_name()), text)
+        box.setWindowFlag(QtCore.Qt.WindowType.WindowStaysOnTopHint, True)
+        go = box.addButton(tr("Калибровать сейчас"), QtWidgets.QMessageBox.ButtonRole.AcceptRole)
+        box.addButton(tr("Позже"), QtWidgets.QMessageBox.ButtonRole.RejectRole)
+        box.setAttribute(QtCore.Qt.WidgetAttribute.WA_DeleteOnClose, True)
+
+        def answered(*_):
+            self._prompt = None
+            if box.clickedButton() is go:
+                self.start_calibration()
+            elif self.monitors.suspended:
+                self._remind.start()
+        box.finished.connect(answered)
+        self._prompt = box
+        box.show()
+        box.raise_()
+        box.activateWindow()
+        if self.tray.supportsMessages():
+            self.tray.showMessage(app_name(), tr("Изменилась конфигурация мониторов — нужна калибровка взгляда"))
+
+    def start_calibration(self, keys=None, on_done=None, margin: Optional[float] = None) -> bool:
+        """Калибровка включённых мониторов (или указанных keys) по очереди.
+        on_done(результаты, ошибка) — по умолчанию результаты сразу сохраняются в настройках."""
+        from .ui.calibration import CalibrationSequence
+        from .ui.screens import qscreen_for
+
+        if self._calibration is not None:
+            return False
+        screens = self.monitors.screens
+        if keys is None:
+            keys = [s.key for s in screens if self.cfg.gaze.monitors.get(s.key) and self.cfg.gaze.monitors[s.key].enabled]
+        targets = [(s, qscreen_for(s.key)) for s in screens if s.key in keys]
+        targets = [(s, q) for s, q in targets if q is not None]
+        if not targets:
+            return False
+        seq = CalibrationSequence(self.engine, self.cfg.gaze.zone_margin if margin is None else margin, targets)
+
+        def finished(results, error):
+            self._calibration = None
+            if on_done is not None:
+                on_done(results, error)
+            else:
+                self._calibration_done(results, error, targets)
+        seq.done.connect(finished)
+        self._calibration = seq
+        seq.start()
+        return True
+
+    def _calibration_done(self, results, error, targets) -> None:
+        if results is None:
+            log.warning("Калибровка не выполнена: %s", error)
+            if self.tray.supportsMessages():
+                self.tray.showMessage(app_name(), error or tr("Калибровка не выполнена"))
+            if self.monitors.suspended:
+                self._remind.start()
+            return
+        apply_calibration(self.cfg, results, {s.key: s for s, _ in targets})
+        self.save_config()
+        self.engine.apply_config(self.cfg)
+        self.update_monitors()
+        self.publish_system("gaze_calibrated", tr("Выполнена калибровка взгляда: {names}",
+                                                  names=", ".join(s.label for s, _ in targets)))
+        if self._settings is not None:
+            self._settings.reload_monitors()
 
     def shutdown(self) -> None:
         self.publish_system("app_stopped", tr("{app} остановлен", app=app_name()))
@@ -145,6 +266,10 @@ class TrayApp(QtCore.QObject):
         except OSError as exc:
             log.warning("Автозапуск: %s", exc)
         self.publish_system("settings_changed", tr("Настройки изменены администратором"))
+        if hasattr(self, "watcher"):
+            res = self.update_monitors()
+            if self.cfg.gaze.enabled and not old.gaze.enabled and res.suspended:
+                QtCore.QTimer.singleShot(800, self.prompt_calibration)   # контроль взгляда только что включён
         self.refresh_gaze_outputs()
 
     def publish_system(self, etype: str, message: str, details: Optional[dict] = None) -> None:
@@ -307,7 +432,9 @@ class TrayApp(QtCore.QObject):
                 parts.append(tr("авторизованы: {names}", names=", ".join(st.authorized)))
             if st.unknown:
                 parts.append(tr("посторонних: {n}", n=st.unknown))
-        if self.cfg.gaze.enabled and st.authorized:
+        if self.cfg.gaze.enabled and st.gaze_suspended:
+            parts.append(tr("контроль взгляда приостановлен: нужна калибровка мониторов"))
+        elif self.cfg.gaze.enabled and st.authorized:
             parts.append(tr("взгляд: {state}", state=tr("на экране") if st.on_screen else tr("не на экране")))
         if st.message:
             parts.append(st.message)
@@ -354,6 +481,18 @@ class TrayApp(QtCore.QObject):
             self.sound.start_loop(g.sound, g.sound_repeat_s, g.volume)
         elif self.sound.looping or self._settings is None:
             self.sound.stop()
+
+
+def apply_calibration(cfg: Config, results: dict, screens: dict) -> None:
+    """Сохранить зоны, полученные калибровкой, в настройках мониторов."""
+    from .config import MonitorConfig
+
+    for key, zone in results.items():
+        s = screens[key]
+        mc = cfg.gaze.monitors.setdefault(key, MonitorConfig(label=s.label))
+        mc.label, mc.width, mc.height, mc.calibrated = s.label, s.width, s.height, True
+        mc.yaw_min, mc.yaw_max, mc.pitch_min, mc.pitch_max = zone.yaw_min, zone.yaw_max, zone.pitch_min, zone.pitch_max
+    cfg.gaze.calibrated = True
 
 
 def send_ipc(command: str) -> bool:

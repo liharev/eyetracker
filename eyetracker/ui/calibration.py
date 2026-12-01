@@ -18,10 +18,12 @@ MIN_SAMPLES = 3
 class CalibrationWindow(QtWidgets.QWidget):
     calibrated = Signal(object)
 
-    def __init__(self, engine, margin: float):
+    def __init__(self, engine, margin: float, screen=None, title: str = ""):
         super().__init__(None, Qt.WindowType.FramelessWindowHint | Qt.WindowType.WindowStaysOnTopHint)
         self.engine = engine
         self.margin = margin
+        self.target_screen = screen
+        self.title = title
         self.setCursor(Qt.CursorShape.BlankCursor)
         self.idx = -1
         self.phase = "intro"
@@ -34,7 +36,10 @@ class CalibrationWindow(QtWidgets.QWidget):
 
     def start(self) -> None:
         self.engine.calibration_mode = True
-        screen = QtGui.QGuiApplication.primaryScreen()
+        screen = self.target_screen or QtGui.QGuiApplication.primaryScreen()
+        self.create()
+        if self.windowHandle() is not None:
+            self.windowHandle().setScreen(screen)
         self.setGeometry(screen.geometry())
         self.showFullScreen()
         self.raise_()
@@ -109,10 +114,12 @@ class CalibrationWindow(QtWidgets.QWidget):
         f.setPixelSize(max(18, self.height() // 40))
         p.setFont(f)
         if self.phase == "intro":
-            p.drawText(self.rect(), Qt.AlignmentFlag.AlignCenter,
-                       tr("Калибровка взгляда\n\nСядьте в обычное рабочее положение.\n"
-                          "Смотрите на появляющиеся точки (только глазами и головой — как при работе).\n"
-                          "Esc — отмена."))
+            text = tr("Калибровка взгляда\n\nСядьте в обычное рабочее положение.\n"
+                      "Смотрите на появляющиеся точки (только глазами и головой — как при работе).\n"
+                      "Esc — отмена.")
+            if self.title:
+                text = self.title + "\n\n" + text
+            p.drawText(self.rect(), Qt.AlignmentFlag.AlignCenter, text)
             return
         if 0 <= self.idx < len(POINTS):
             fx, fy = POINTS[self.idx]
@@ -126,3 +133,41 @@ class CalibrationWindow(QtWidgets.QWidget):
             p.setPen(QtGui.QColor("#888888"))
             p.drawText(self.rect().adjusted(0, 0, 0, -40), Qt.AlignmentFlag.AlignHCenter | Qt.AlignmentFlag.AlignBottom,
                        tr("Точка {i} из {n}", i=self.idx + 1, n=len(POINTS)))
+
+
+class CalibrationSequence(QtCore.QObject):
+    """Калибровка нескольких мониторов по очереди: на каждом — 5 точек.
+    Сигнал done(результаты {ключ монитора: GazeZone} или None, текст ошибки)."""
+    done = Signal(object, str)
+
+    def __init__(self, engine, margin: float, targets, parent=None):
+        """targets — список (ScreenInfo, QScreen) в порядке калибровки."""
+        super().__init__(parent)
+        self.engine = engine
+        self.margin = margin
+        self.targets = list(targets)
+        self.results = {}
+        self._i = -1
+        self._win: Optional[CalibrationWindow] = None
+
+    def start(self) -> None:
+        self._next()
+
+    def _next(self) -> None:
+        self._i += 1
+        if self._i >= len(self.targets):
+            self.done.emit(self.results, "")
+            return
+        info, qscreen = self.targets[self._i]
+        title = tr("Монитор {i} из {n}: {name}", i=self._i + 1, n=len(self.targets), name=info.label) \
+            if len(self.targets) > 1 else info.label
+        self._win = CalibrationWindow(self.engine, self.margin, qscreen, title)
+        self._win.calibrated.connect(self._one)
+        self._win.start()
+
+    def _one(self, zone) -> None:
+        if zone is None:
+            self.done.emit(None, self._win.error or tr("Калибровка не выполнена"))
+            return
+        self.results[self.targets[self._i][0].key] = zone
+        QtCore.QTimer.singleShot(300, self._next)

@@ -104,3 +104,56 @@ def test_engine_end_to_end(tmp_path):
     finally:
         eng.stop()
         store.close()
+
+
+def test_engine_multi_monitor_gaze(tmp_path):
+    """Взгляд на включённый монитор — без тревоги; на исключённый — тревога; без калибровки — пауза."""
+    from eyetracker.monitors import MonitorZone
+    from eyetracker.vision.gaze import GazeZone
+
+    lena = canvas(cv2.imread(str(FIXTURES / "lena.jpg")))
+    cfg = Config()
+    cfg.processing.fps = cfg.processing.idle_fps = cfg.processing.gaze_fps = 20
+    cfg.processing.cpu_cores = ""
+    cfg.presence.lock_on_absence = False
+    cfg.gaze.enabled = True
+    cfg.gaze.t1_s, cfg.gaze.t2_s, cfg.gaze.t3_s = 0.2, 0.4, 0.6
+    db = FaceDatabase(tmp_path / "faces")
+    store = EventStore(tmp_path / "e.db")
+    cams = []
+    eng = Engine(cfg, db, EventDispatcher(cfg, store, None), locker=FakeLocker(), allow_download=False,
+                 camera_factory=lambda c: cams.append(FakeCamera(c)) or cams[-1])
+    stages = []
+    eng.on_gaze_stage = stages.append
+    eng.start()
+    try:
+        assert wait(lambda: cams)
+        cams[0].frame = lena
+        emb = eng.submit(lambda e: e.embedder.embed(lena, e.detector.detect(lena)[0])).result(10)
+        db.add_person("Лена", np.vstack([emb, emb]))
+        assert wait(lambda: eng.status.authorized == ("Лена",) and eng.latest_gaze() is not None)
+        yaw, pitch = eng.latest_gaze()[1].yaw, eng.latest_gaze()[1].pitch
+
+        def zones(a_enabled, b_enabled=True):
+            a = MonitorZone("A", "Монитор A", GazeZone(yaw - 10, yaw + 10, pitch - 10, pitch + 10), a_enabled, True)
+            b = MonitorZone("B", "Монитор B", GazeZone(yaw + 40, yaw + 80, pitch - 10, pitch + 10), b_enabled, True)
+            return [a, b]
+
+        eng.set_monitors(zones(True), False)            # смотрит на включённый монитор A
+        time.sleep(1.5)
+        assert not stages or stages[-1] == 0, stages
+        assert eng.status.gaze_monitor == "Монитор A"
+
+        eng.set_monitors(zones(False), False)           # монитор A исключён администратором
+        assert wait(lambda: stages and stages[-1] == 3, 10), stages
+        assert eng.status.gaze_monitor == "Монитор A" and eng.status.on_screen is False
+
+        eng.set_monitors(zones(False), True)            # мониторы изменились, нужна калибровка — пауза
+        assert wait(lambda: stages[-1] == 0, 10), stages
+        assert eng.status.gaze_suspended
+        n = len(stages)
+        time.sleep(1.5)
+        assert len(stages) == n                          # тревога не возобновляется
+    finally:
+        eng.stop()
+        store.close()

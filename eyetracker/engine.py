@@ -22,6 +22,7 @@ from .vision.detector import FaceDetector, face_size
 from .vision.gaze import GazeEstimator, GazeSample, GazeZone
 from .vision.recognizer import FaceDatabase, FaceEmbedder
 from .vision.tracker import FaceTracker, Track
+from . import monitors as mon
 
 log = logging.getLogger(__name__)
 
@@ -47,6 +48,8 @@ class EngineStatus:
     paused_until: float = 0.0
     db_size: int = 0
     gaze_method: str = ""
+    gaze_monitor: str = ""         # монитор, на который направлен взгляд («» — мимо всех)
+    gaze_suspended: bool = False   # контроль взгляда приостановлен до калибровки мониторов
     accelerator: str = ""
     proc_ms: float = 0.0          # среднее время обработки кадра
     camera_fps: float = 0.0       # частота кадров камеры
@@ -96,6 +99,9 @@ class Engine:
         self.status = EngineStatus()
         self._target_on_screen: Optional[bool] = None
         self._locking = False
+        self._zones: Optional[List[mon.MonitorZone]] = None   # зоны мониторов (None — одна зона по умолчанию)
+        self._gaze_suspended = False
+        self._pending_monitors = None
         self._last_full_scan = -1e9
         self._expected_faces = 0
         self.full_scans = 0
@@ -153,12 +159,21 @@ class Engine:
             return self._latest_gaze
 
     # ---------------------------------------------------------------- setup
+    def set_monitors(self, zones: List[mon.MonitorZone], suspended: bool) -> None:
+        """Зоны взгляда подключённых мониторов; suspended — контроль взгляда приостановлен
+        (есть включённый монитор без калибровки)."""
+        with self._cfg_lock:
+            self._pending_monitors = (list(zones), bool(suspended))
+
     def _effective_cfg(self) -> Config:
-        """Без базы лиц правила 4 и 5 отключаются — иначе пользователь заблокирует сам себя."""
+        """Без базы лиц правила 4 и 5 отключаются — иначе пользователь заблокирует сам себя.
+        Пока мониторы не откалиброваны, контроль взгляда приостановлен (без ложных тревог)."""
         eff = self.cfg.copy()
         if len(self.db) == 0:
             eff.authorized.lock_if_no_authorized = False
             eff.stranger.lock_on_stranger = False
+        if getattr(self, "_gaze_suspended", False):
+            eff.gaze.enabled = False
         return eff
 
     def _init_models(self) -> bool:
@@ -228,6 +243,11 @@ class Engine:
     def _apply_pending_config(self) -> None:
         with self._cfg_lock:
             new, self._pending_cfg = self._pending_cfg, None
+            monitors, self._pending_monitors = self._pending_monitors, None
+        if monitors is not None:
+            self._zones, self._gaze_suspended = monitors
+            self.status.gaze_suspended = self._gaze_suspended
+            self.policy.set_config(self._effective_cfg())
         if new is None:
             return
         old = self.cfg
@@ -373,7 +393,7 @@ class Engine:
             target = max(tracks, key=lambda x: x.area)
         need_gaze = (cfg.gaze.enabled or self.calibration_mode or self.preview_enabled) and not paused
         on_screen: Optional[bool] = None
-        zone = gaze_zone(cfg)
+        zones = self._zones or [mon.MonitorZone("", "", gaze_zone(cfg), True, cfg.gaze.calibrated)]
         if need_gaze and self.gaze is None:
             self._init_gaze()
         # Пока предупреждения нет, взгляд достаточно оценивать 2–3 раза в секунду (таймеры T1–T3
@@ -390,7 +410,9 @@ class Engine:
                 else:
                     with self._data_lock:
                         self._latest_gaze = (now, sample)
-                    on_screen = zone.contains(sample.yaw, sample.pitch)
+                    looked = mon.classify(zones, sample.yaw, sample.pitch, cfg.gaze.zone_margin)
+                    on_screen = looked is not None and looked.enabled
+                    self.status.gaze_monitor = looked.label if looked is not None else ""
                     if sample.eyes_closed and cfg.gaze.eyes_closed_is_away:
                         on_screen = False
                 self._target_on_screen = on_screen

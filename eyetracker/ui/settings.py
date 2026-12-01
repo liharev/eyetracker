@@ -1,6 +1,7 @@
 """Окно настроек (открывается из трея после ввода логина/пароля)."""
 from __future__ import annotations
 
+import copy
 import glob
 import threading
 from datetime import datetime
@@ -8,12 +9,12 @@ from pathlib import Path
 
 from .. import mailer as mailer_mod
 from .. import sound as sound_mod
-from ..config import EVENT_CATEGORIES, Config, category_title
+from .. import monitors as mon
+from ..config import EVENT_CATEGORIES, Config, MonitorConfig, category_title
 from ..events import events_to_csv
 from ..i18n import N_, app_name, tr
 from ..policy import stage_text
 from ..qt import Qt, QtCore, QtGui, QtWidgets, Signal
-from .calibration import CalibrationWindow
 from .diagnostics import DiagnosticsTab
 from .enroll import EnrollDialog
 from .help import HelpTab, apply_tooltips
@@ -310,11 +311,36 @@ class SettingsDialog(QtWidgets.QDialog):
         f.addRow(self.closed_away)
         v.addWidget(box)
 
-        box, f = _group(tr("Зона экрана (градусы относительно направления на камеру)"))
+        box, f = _group(tr("Мониторы"))
+        self.monitor_list = QtWidgets.QListWidget()
+        self.monitor_list.setMaximumHeight(120)
+        self.monitor_list.itemChanged.connect(self._monitor_toggled)
+        self.monitor_list.currentItemChanged.connect(lambda *_: self._monitor_selected())
+        f.addRow(self.monitor_list)
+        f.addRow(hint(tr("Отметьте мониторы, на которых контролируется взгляд: взгляд на любой из них — "
+                         "«на экране». Взгляд на монитор без отметки вызывает предупреждения так же, как взгляд "
+                         "мимо мониторов. Должен быть отмечен хотя бы один монитор. При подключении, отключении "
+                         "или изменении мониторов программа сама предложит калибровку.")))
+        row = QtWidgets.QHBoxLayout()
+        b = QtWidgets.QPushButton(tr("Калибровать все мониторы…"))
+        b.clicked.connect(lambda: self._calibrate(None))
+        row.addWidget(b)
+        b = QtWidgets.QPushButton(tr("Калибровать выбранный…"))
+        b.clicked.connect(lambda: self._calibrate([self._selected_monitor()] if self._selected_monitor() else None))
+        row.addWidget(b)
+        b = QtWidgets.QPushButton(tr("Сбросить калибровку выбранного"))
+        b.clicked.connect(self._reset_zone)
+        row.addWidget(b)
+        f.addRow(row)
+        self.calib_state = QtWidgets.QLabel()
+        self.calib_state.setWordWrap(True)
+        f.addRow(self.calib_state)
         self.yaw_min = dspin(-90, 90, 1, 1, "°")
         self.yaw_max = dspin(-90, 90, 1, 1, "°")
         self.pitch_min = dspin(-90, 90, 1, 1, "°")
         self.pitch_max = dspin(-90, 90, 1, 1, "°")
+        for spin in (self.yaw_min, self.yaw_max, self.pitch_min, self.pitch_max):
+            spin.valueChanged.connect(self._zone_edited)
         self.zone_margin = dspin(0, 30, 0.5, 1, "°")
         self.eye_gain = dspin(0.5, 5, 0.1, 1)
         f.addRow(tr("По горизонтали от:"), self.yaw_min)
@@ -323,21 +349,13 @@ class SettingsDialog(QtWidgets.QDialog):
         f.addRow(tr("По вертикали до (вверх):"), self.pitch_max)
         f.addRow(tr("Допуск:"), self.zone_margin)
         f.addRow(tr("Коэффициент поворота глаз:"), self.eye_gain)
-        self.calib_state = QtWidgets.QLabel()
-        f.addRow(self.calib_state)
-        row = QtWidgets.QHBoxLayout()
-        b = QtWidgets.QPushButton(tr("Калибровать…"))
-        b.clicked.connect(self._calibrate)
-        row.addWidget(b)
-        b = QtWidgets.QPushButton(tr("Сбросить к значениям по умолчанию"))
-        b.clicked.connect(self._reset_zone)
-        row.addWidget(b)
-        f.addRow(row)
         self.gaze_live = QtWidgets.QLabel("—")
+        self.gaze_live.setWordWrap(True)
         f.addRow(tr("Сейчас:"), self.gaze_live)
-        f.addRow(hint(tr("Камера расположена по центру верхней кромки, поэтому при взгляде на экран угол "
-                         "по вертикали отрицательный. Калибровка (5 точек) настраивает зону под конкретного "
-                         "пользователя и монитор — выполните её сидя в обычном рабочем положении.")))
+        f.addRow(hint(tr("Зона — углы взгляда (градусы относительно направления на камеру), при которых взгляд "
+                         "направлен на выбранный монитор; задаётся калибровкой (5 точек на мониторе). Камера "
+                         "над экраном, поэтому взгляд вниз — отрицательные углы. Калибруйте сидя в обычном "
+                         "рабочем положении.")))
         v.addWidget(box)
 
         box, f = _group(tr("Рамка"))
@@ -553,11 +571,9 @@ class SettingsDialog(QtWidgets.QDialog):
         self.ret_debounce.setValue(g.return_debounce_s)
         self.lost_away.setChecked(g.face_lost_is_away)
         self.closed_away.setChecked(g.eyes_closed_is_away)
-        self._set_zone_widgets(g.zone_yaw_min, g.zone_yaw_max, g.zone_pitch_min, g.zone_pitch_max)
         self.zone_margin.setValue(g.zone_margin)
         self.eye_gain.setValue(g.eye_gain)
-        self._calibrated = g.calibrated
-        self._update_calib_label()
+        self.reload_monitors()
         self.border_w.setValue(g.border_width)
         self._color = g.border_color
         self._update_color_button()
@@ -635,11 +651,10 @@ class SettingsDialog(QtWidgets.QDialog):
         g.return_debounce_s = self.ret_debounce.value()
         g.face_lost_is_away = self.lost_away.isChecked()
         g.eyes_closed_is_away = self.closed_away.isChecked()
-        g.zone_yaw_min, g.zone_yaw_max = self.yaw_min.value(), self.yaw_max.value()
-        g.zone_pitch_min, g.zone_pitch_max = self.pitch_min.value(), self.pitch_max.value()
+        g.monitors = copy.deepcopy(self._mon)
         g.zone_margin = self.zone_margin.value()
         g.eye_gain = self.eye_gain.value()
-        g.calibrated = self._calibrated
+        g.calibrated = g.calibrated or any(m.calibrated for m in g.monitors.values())
         g.border_width = self.border_w.value()
         g.border_color = self._color
         g.blink_interval_ms = self.blink_ms.value()
@@ -746,57 +761,152 @@ class SettingsDialog(QtWidgets.QDialog):
             lg = eng.latest_gaze()
             if lg is not None:
                 s = lg[1]
-                m = self.zone_margin.value()
-                zone_ok = (self.yaw_min.value() - m <= s.yaw <= self.yaw_max.value() + m) and \
-                          (self.pitch_min.value() - m <= s.pitch <= self.pitch_max.value() + m)
+                looked = mon.classify(self._preview_zones(), s.yaw, s.pitch, self.zone_margin.value())
+                if looked is None:
+                    where = tr("мимо мониторов")
+                elif looked.enabled:
+                    where = tr("на мониторе {name}", name=looked.label) if looked.label else tr("на экране")
+                else:
+                    where = tr("на исключённом мониторе {name}", name=looked.label)
                 self.gaze_live.setText(
                     tr("по горизонтали {yaw:+.1f}°, по вертикали {pitch:+.1f}° — {where}{closed}; стадия: {stage}",
-                       yaw=s.yaw, pitch=s.pitch, where=tr("на экране") if zone_ok else tr("мимо экрана"),
+                       yaw=s.yaw, pitch=s.pitch, where=where,
                        closed=tr(" (глаза закрыты)") if s.eyes_closed else "", stage=stage_text(st.gaze_stage)))
         elif cur is self.w_general:
             self.status_lbl.setText(self.app.status_text())
         elif cur is self.w_notify and self.app.scheduler.next_run:
             self.sched_next.setText(self.app.scheduler.next_run.strftime("%Y-%m-%d %H:%M"))
 
-    def _set_zone_widgets(self, ymin, ymax, pmin, pmax) -> None:
-        self.yaw_min.setValue(ymin)
-        self.yaw_max.setValue(ymax)
-        self.pitch_min.setValue(pmin)
-        self.pitch_max.setValue(pmax)
+    # ------------------------------------------------------------ мониторы
+    def reload_monitors(self) -> None:
+        """Мониторы и их зоны — из текущих настроек программы (после калибровки или изменения мониторов)."""
+        sel = self._selected_monitor() if hasattr(self, "_mon") else None
+        self._mon = copy.deepcopy(self.app.cfg.gaze.monitors)
+        self._screens = list(self.app.monitors.screens)
+        for scr in self._screens:
+            self._mon.setdefault(scr.key, MonitorConfig(label=scr.label))
+        self.monitor_list.blockSignals(True)
+        self.monitor_list.clear()
+        for scr in self._screens:
+            item = QtWidgets.QListWidgetItem()
+            item.setData(Qt.ItemDataRole.UserRole, scr.key)
+            item.setFlags(item.flags() | Qt.ItemFlag.ItemIsUserCheckable)
+            self.monitor_list.addItem(item)
+        self.monitor_list.blockSignals(False)
+        self._refresh_monitor_items()
+        keys = [s.key for s in self._screens]
+        row = keys.index(sel) if sel in keys else next((i for i, s in enumerate(self._screens) if s.primary), 0)
+        if keys:
+            self.monitor_list.setCurrentRow(row)
+        self._monitor_selected()
 
-    def _update_calib_label(self) -> None:
-        self.calib_state.setText(tr("Зона откалибрована") if self._calibrated
-                                 else tr("Калибровка не выполнялась (используются значения по умолчанию)"))
+    def _refresh_monitor_items(self) -> None:
+        self.monitor_list.blockSignals(True)
+        for i, scr in enumerate(self._screens):
+            item = self.monitor_list.item(i)
+            mc = self._mon[scr.key]
+            if mon.calibration_valid(mc, scr):
+                state = tr("откалиброван")
+            elif len(self._screens) == 1:
+                state = tr("зона по умолчанию — рекомендуется калибровка")
+            else:
+                state = tr("нужна калибровка") if mc.enabled else tr("не контролируется")
+            primary = tr(", основной") if scr.primary else ""
+            item.setText(f"{scr.label}  ({scr.width}×{scr.height}{primary}) — {state}")
+            item.setCheckState(Qt.CheckState.Checked if mc.enabled else Qt.CheckState.Unchecked)
+        self.monitor_list.blockSignals(False)
 
-    def _calibrate(self) -> None:
+    def _selected_monitor(self):
+        item = self.monitor_list.currentItem()
+        return item.data(Qt.ItemDataRole.UserRole) if item else None
+
+    def _monitor_toggled(self, item) -> None:
+        key = item.data(Qt.ItemDataRole.UserRole)
+        on = item.checkState() == Qt.CheckState.Checked
+        if not on and not any(self._mon[s.key].enabled for s in self._screens if s.key != key):
+            QtWidgets.QMessageBox.warning(self, tr("Мониторы"), tr("Должен быть включён хотя бы один монитор."))
+            on = True
+        self._mon[key].enabled = on
+        self._refresh_monitor_items()
+        self._monitor_selected()
+
+    def _monitor_selected(self) -> None:
+        key = self._selected_monitor()
+        widgets = (self.yaw_min, self.yaw_max, self.pitch_min, self.pitch_max)
+        for spin in widgets:
+            spin.setEnabled(key is not None)
+        if key is None:
+            self.calib_state.setText(tr("Мониторы не обнаружены — используется зона по умолчанию."))
+            return
+        mc = self._mon[key]
+        for spin, value in zip(widgets, (mc.yaw_min, mc.yaw_max, mc.pitch_min, mc.pitch_max)):
+            spin.blockSignals(True)
+            spin.setValue(value)
+            spin.blockSignals(False)
+        scr = next(s for s in self._screens if s.key == key)
+        if mon.calibration_valid(mc, scr):
+            text = tr("Выбранный монитор откалиброван; ниже — его зона взгляда.")
+        else:
+            text = tr("Выбранный монитор не откалиброван; ниже — зона по умолчанию.")
+        self.calib_state.setText(text)
+
+    def _zone_edited(self) -> None:
+        """Ручная правка зоны выбранного монитора (считается настроенной зоной)."""
+        key = self._selected_monitor()
+        if key is None:
+            return
+        mc = self._mon[key]
+        scr = next(s for s in self._screens if s.key == key)
+        mc.yaw_min, mc.yaw_max = self.yaw_min.value(), self.yaw_max.value()
+        mc.pitch_min, mc.pitch_max = self.pitch_min.value(), self.pitch_max.value()
+        mc.calibrated, mc.width, mc.height = True, scr.width, scr.height
+        self._refresh_monitor_items()
+
+    def _preview_zones(self):
+        tmp = self.cfg.copy()
+        tmp.gaze.monitors = self._mon
+        return mon.resolve(tmp, self._screens).zones
+
+    def _calibrate(self, keys) -> None:
         if self.app.engine.status.state != "running":
             QtWidgets.QMessageBox.warning(self, tr("Калибровка"), tr("Камера не работает или контроль приостановлен."))
             return
+        if keys is None:
+            keys = [s.key for s in self._screens if self._mon[s.key].enabled]
         self.hide()
-        self._calib = CalibrationWindow(self.app.engine, self.zone_margin.value())
-        self._calib.calibrated.connect(self._calibrated_done)
-        self._calib.start()
+        if not self.app.start_calibration(keys, on_done=self._calibrated_done, margin=self.zone_margin.value()):
+            self.show()
+            QtWidgets.QMessageBox.warning(self, tr("Калибровка"), tr("Калибровка не выполнена"))
 
-    def _calibrated_done(self, zone) -> None:
+    def _calibrated_done(self, results, error) -> None:
         self.show()
         self.raise_()
-        if zone is None:
-            QtWidgets.QMessageBox.warning(self, tr("Калибровка"), self._calib.error or tr("Калибровка не выполнена"))
+        if results is None:
+            QtWidgets.QMessageBox.warning(self, tr("Калибровка"), error or tr("Калибровка не выполнена"))
             return
-        self._set_zone_widgets(zone.yaw_min, zone.yaw_max, zone.pitch_min, zone.pitch_max)
-        self._calibrated = True
-        self._update_calib_label()
-        QtWidgets.QMessageBox.information(
-            self, tr("Калибровка"),
-            tr("Зона экрана: по горизонтали {y1:+.0f}…{y2:+.0f}°, по вертикали {p1:+.0f}…{p2:+.0f}°.\n"
-               "Нажмите «Применить».", y1=zone.yaw_min, y2=zone.yaw_max, p1=zone.pitch_min, p2=zone.pitch_max))
+        for key, zone in results.items():
+            scr = next(s for s in self._screens if s.key == key)
+            mc = self._mon[key]
+            mc.yaw_min, mc.yaw_max, mc.pitch_min, mc.pitch_max = zone.yaw_min, zone.yaw_max, zone.pitch_min, \
+                zone.pitch_max
+            mc.calibrated, mc.width, mc.height, mc.label = True, scr.width, scr.height, scr.label
+        self._refresh_monitor_items()
+        self._monitor_selected()
+        names = ", ".join(next(s.label for s in self._screens if s.key == k) for k in results)
+        QtWidgets.QMessageBox.information(self, tr("Калибровка"),
+                                          tr("Откалиброваны мониторы: {names}.\nНажмите «Применить».", names=names))
 
     def _reset_zone(self) -> None:
+        key = self._selected_monitor()
+        if key is None:
+            return
         d = Config().gaze
-        self._set_zone_widgets(d.zone_yaw_min, d.zone_yaw_max, d.zone_pitch_min, d.zone_pitch_max)
-        self.zone_margin.setValue(d.zone_margin)
-        self._calibrated = False
-        self._update_calib_label()
+        mc = self._mon[key]
+        mc.yaw_min, mc.yaw_max, mc.pitch_min, mc.pitch_max = d.zone_yaw_min, d.zone_yaw_max, d.zone_pitch_min, \
+            d.zone_pitch_max
+        mc.calibrated = False
+        self._refresh_monitor_items()
+        self._monitor_selected()
 
     def _update_color_button(self) -> None:
         self.border_color.setText(self._color)

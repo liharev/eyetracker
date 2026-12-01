@@ -104,6 +104,20 @@ class LockConfig:
 
 
 @dataclass
+class MonitorConfig:
+    """Монитор: участвует ли в контроле взгляда и его зона (по калибровке)."""
+    label: str = ""
+    width: int = 0              # размер, при котором выполнена калибровка
+    height: int = 0
+    enabled: bool = True        # взгляд на этот монитор считается «на экране»
+    calibrated: bool = False
+    yaw_min: float = -28.0
+    yaw_max: float = 28.0
+    pitch_min: float = -42.0
+    pitch_max: float = 10.0
+
+
+@dataclass
 class GazeConfig:
     """Пункт 6."""
     enabled: bool = False
@@ -121,7 +135,9 @@ class GazeConfig:
     zone_pitch_min: float = -42.0
     zone_pitch_max: float = 10.0
     zone_margin: float = 4.0
-    calibrated: bool = False
+    calibrated: bool = False   # версия 1.3 и ранее: зона zone_* откалибрована (переносится на основной монитор)
+    # мониторы по устойчивому идентификатору (разъём|производитель|модель|серийный номер)
+    monitors: Dict[str, MonitorConfig] = field(default_factory=dict)
     eye_gain: float = 2.5
     border_width: int = 14
     border_color: str = "#ff0000"
@@ -288,6 +304,14 @@ def _merge(obj: Any, data: Dict[str, Any]) -> None:
         try:
             if is_dataclass(current) and isinstance(value, dict):
                 _merge(current, value)
+            elif f.name == "monitors" and isinstance(value, dict):
+                monitors = {}
+                for key, mdata in value.items():
+                    mc = MonitorConfig()
+                    if isinstance(mdata, dict):
+                        _merge(mc, mdata)
+                    monitors[str(key)] = mc
+                setattr(obj, f.name, monitors)
             elif f.name == "routes" and isinstance(value, dict):
                 routes = _default_routes()
                 for key, route_data in value.items():
