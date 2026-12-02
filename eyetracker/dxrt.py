@@ -9,6 +9,7 @@ from __future__ import annotations
 import ctypes
 import ctypes.util
 import logging
+import math
 import os
 import threading
 import time
@@ -260,7 +261,7 @@ def read_status(device_id: int = 0) -> Optional[DeviceStatus]:
 def _unpad(arr: np.ndarray, info: _TensorInfo, size: int) -> np.ndarray:
     """Выход NPU может быть в «выровненном NHWC» (число каналов дополнено до кратного 64)."""
     shape = [int(info.shape[k]) for k in range(max(0, min(info.ndim, MAX_DIMS)))]
-    n = int(np.prod(shape)) if shape else arr.size
+    n = math.prod(shape) if shape else arr.size
     if arr.size == n:
         return arr.reshape(shape) if shape else arr
     c = shape[-1] if shape else 0
@@ -308,8 +309,11 @@ class DxModel:
         for k in range(count):
             s = slices[k]
             dt = DTYPES.get(int(s.info.type), np.uint8)
-            raw = np.ctypeslib.as_array(ctypes.cast(s.data, ctypes.POINTER(ctypes.c_uint8)),
-                                        shape=(int(s.size_in_bytes),)).copy()
+            size = int(s.size_in_bytes)
+            # копия из памяти DX-RT (данные действительны только внутри обратного вызова);
+            # from_address + frombuffer в разы дешевле np.ctypeslib.as_array
+            raw = np.frombuffer((ctypes.c_uint8 * size).from_address(s.data), np.uint8).copy() if size else \
+                np.zeros(0, np.uint8)
             arr = raw.view(dt) if raw.size % np.dtype(dt).itemsize == 0 else raw
             out.append(_unpad(arr, s.info, int(s.size_in_bytes)))
             names.append(s.info.name.decode(errors="replace"))

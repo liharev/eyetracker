@@ -342,3 +342,17 @@ def test_dx_status_without_board(monkeypatch):
     assert dxrt.read_status() is None
     ok, why = dxrt.availability()
     assert not ok and "/dev/dxrt0" in why
+
+
+def test_dxrt_callback_copies_outputs():
+    """Обратный вызов DX-RT: копия выхода из памяти среды выполнения с формой и типом из tensor_info."""
+    a = np.arange(10, dtype=np.float32)
+    s = dxrt._Slice()
+    s.data, s.size_in_bytes = a.ctypes.data, a.nbytes
+    s.info.type, s.info.ndim, s.info.name = 1, 2, b"out"
+    s.info.shape[0], s.info.shape[1] = 1, 10
+    m = dxrt.DxModel.__new__(dxrt.DxModel)
+    m.output_names = []
+    m._on_done((dxrt._Slice * 1)(s), 1, None, None)
+    a[:] = -1                                   # данные среды выполнения после вызова уже недействительны
+    assert m._result[0].shape == (1, 10) and m._result[0][0, 9] == 9 and m.output_names == ["out"]
