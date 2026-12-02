@@ -345,8 +345,19 @@ def build_calibration(photos: Path, out: Path, yunet: Path, per_photo: int, seed
 
 
 # ----------------------------------------------------------------- compile
+# Q-Master (дообучение с учётом квантования): учитель — исходная модель (FP32), разметка не нужна.
+# batch_size 1: Q-Master не умеет пакеты для PRelu; накопление градиента даёт эффективный пакет 16.
+_QAT_BASE = dict(device="cpu", batch_size=1, gradient_accumulation_steps=16, num_workers=2, use_amp=False,
+                 scheduler="cosine")
+QAT = {
+    "iris_64.dxnn": dict(_QAT_BASE, train_limit=1600, val_limit=140, epochs=12, early_stopping_patience=3),
+    "face_landmarks_256.dxnn": dict(_QAT_BASE, train_limit=880, val_limit=80, epochs=25, lr=2e-5, warmup_epochs=1,
+                                    early_stopping_patience=5),
+}
+
+
 def compile_model(dxcom: str, onnx_path: Path, input_name: str, h: int, w: int, dataset: Path, out_dir: Path,
-                  calib_num: int, q_pro: bool) -> Path:
+                  calib_num: int, q_pro: bool, qmaster: dict = None) -> Path:
     cfg = {
         "inputs": {input_name: [1, 3, h, w]},
         "calibration_method": "ema",
@@ -357,12 +368,14 @@ def compile_model(dxcom: str, onnx_path: Path, input_name: str, h: int, w: int, 
             "preprocessings": [{"transpose": {"axis": [2, 0, 1]}}, {"expandDim": {"axis": 0}}],
         },
     }
+    if qmaster:
+        cfg["qmaster"] = qmaster
     cfg_path = onnx_path.with_suffix(".json")
     cfg_path.write_text(json.dumps(cfg, indent=2))
     work = out_dir / onnx_path.stem
     work.mkdir(parents=True, exist_ok=True)
     cmd = [dxcom, "-m", str(onnx_path), "-c", str(cfg_path), "-o", str(work), "--use_gpu", "False"]
-    if q_pro:
+    if q_pro and not qmaster:
         cmd.append("--use_q_pro")
     print("→", " ".join(cmd), flush=True)
     subprocess.run(cmd, check=True)
@@ -384,6 +397,9 @@ def main() -> int:
     ap.add_argument("--per-photo", type=int, default=3, help="вариантов (искажений) на одно фото")
     ap.add_argument("--calibration-num", type=int, default=200)
     ap.add_argument("--q-pro", action="store_true", help="автоматическое улучшение квантования (дольше)")
+    ap.add_argument("--qat", action="store_true",
+                    help="модели точек лица и радужки — с дообучением Q-Master (на CPU ~1,5 ч; рекомендуется "
+                         "--per-photo 12)")
     ap.add_argument("--only", nargs="*", help="компилировать только эти модели (имена .dxnn)")
     args = ap.parse_args()
 
@@ -420,7 +436,7 @@ def main() -> int:
             inp = prepare_landmarks(args.models / spec["src"], onnx_path, args.tf_python, work)
             data = calib["landmarks"][0]
         built = compile_model(args.dxcom, onnx_path, inp, h, w, data, work / "compiled", args.calibration_num,
-                              args.q_pro or spec.get("q_pro", False))
+                              args.q_pro or spec.get("q_pro", False), QAT.get(name) if args.qat else None)
         dst = args.out / name
         shutil.copyfile(built, dst)
         manifest.setdefault("models", {})[name] = {"sha256": sha256(dst), "source": spec["src"], "note": spec["note"],
