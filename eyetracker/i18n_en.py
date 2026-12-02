@@ -631,8 +631,10 @@ EN = {
         'available but not used (another accelerator is selected in the settings, or error: {err})',
     'используется — нейросети выполняются на DX-M1M': 'in use — neural networks run on the DX-M1M',
     ' (ядра отключены в простое)': ' (cores are powered down when idle)',
-    'в резерве — включится, если встроенный NPU загрузят другие программы':
-        'in reserve — takes over if other programs load the built-in NPU',
+    'в резерве, модели загружены — встроенный NPU недавно был загружен; через минуту простоя модели выгрузятся и ядра обесточатся':
+        'in reserve, models loaded — the built-in NPU was busy recently; after a minute idle the models are unloaded and the cores powered down',
+    'в резерве — модели не загружены, ядра NPU обесточены; включится за ~0,1 с, если встроенный NPU загрузят другие программы':
+        'in reserve — no models loaded, NPU cores powered down; takes over in ~0.1 s if other programs load the built-in NPU',
     'исправен, но не используется программой ({why})': 'working, but not used by the program ({why})',
     'так выбрано в настройках': 'as selected in the settings',
     'Поиск, распознавание лиц и оценка взгляда выполняются на нейроускорителе, а не на процессоре: на встроенном NPU RK3588 или на плате DEEPX DX-M1M. «Автоматически» — встроенный NPU; если другие программы загрузят его выше порога, работа перейдёт на DX-M1M и вернётся, когда NPU освободится (вдвое ниже порога). Если ускорителей нет, программа сама работает на CPU.':

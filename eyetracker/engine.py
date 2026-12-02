@@ -52,6 +52,7 @@ class EngineStatus:
     gaze_suspended: bool = False   # контроль взгляда приостановлен до калибровки мониторов
     accelerator: str = ""         # где сейчас выполняются нейросети: NPU RK3588 / DX-M1M / CPU
     offload: bool = False         # DX-M1M в резерве на случай загрузки встроенного NPU
+    dx_loaded: bool = False       # модели загружены на DX-M1M (иначе его ядра обесточены)
     rk_load: Optional[float] = None   # загрузка встроенного NPU другими программами, %
     rk_load_source: str = ""      # system — по данным драйвера; latency — по задержке наших вызовов
     proc_ms: float = 0.0          # среднее время обработки кадра
@@ -78,6 +79,8 @@ class Engine:
         self._offload_t = -1e9
         self._probe_t = -1e9
         self._rk_busy_prev = None
+        self._dx_ready = False
+        self._dx_idle_t = 0.0
         self._last_grabs = 0
         self.started_at = time.time()
 
@@ -194,9 +197,15 @@ class Engine:
         self._sets = {}
         self.npu_error = self.dx_error = ""
         self._selector = None
+        self._dx_ready = False
         if p.accelerator in ("auto", "npu"):
             self._try_set(accel.RK)
-        if p.accelerator == "dxm1m" or (p.accelerator == "auto" and (p.dx_offload or accel.RK not in self._sets)):
+        standby = p.accelerator == "auto" and p.dx_offload and accel.RK in self._sets
+        if standby:
+            # DX-M1M в резерве: модели на плату не загружаются, пока они не нужны, — без загруженных
+            # моделей прошивка обесточивает ядра NPU (0 мВ). Загрузка занимает ~0,1 с.
+            self._dx_ready = self._try_set(accel.DX, load=False)
+        elif p.accelerator == "dxm1m" or (p.accelerator == "auto" and accel.RK not in self._sets):
             self._try_set(accel.DX)
         if p.accelerator == "dxm1m":
             primary = accel.DX if accel.DX in self._sets else accel.CPU
@@ -210,12 +219,13 @@ class Engine:
                 return False
             self._sets[accel.CPU] = (FaceDetector(paths["yunet"], p.detect_threshold, detect_width=p.detect_width),
                                      FaceEmbedder(paths["sface"]))
-        if (p.accelerator == "auto" and p.dx_offload and accel.RK in self._sets and accel.DX in self._sets):
+        if standby and self._dx_ready:
             self._selector = accel.OffloadSelector(self._offload_settings(), start=accel.RK)
             accel.LATENCY.reset()
             log.info("DX-M1M в резерве: работа перейдёт на него при загрузке встроенного NPU от %d%%",
                      p.dx_offload_load)
         self.status.offload = self._selector is not None
+        self.status.dx_loaded = accel.DX in self._sets
         self._use(primary)
         # Оценщик взгляда (модель точек лица) загружается лениво —
         # только когда контроль взгляда включён или открыта калибровка/просмотр.
@@ -225,8 +235,9 @@ class Engine:
         high = float(self.cfg.processing.dx_offload_load)
         return accel.OffloadSettings(high=high, low=high / 2)
 
-    def _try_set(self, backend: str) -> None:
-        """Модели поиска и распознавания лиц на ускорителе; при ошибке — причина в npu_error/dx_error."""
+    def _try_set(self, backend: str, load: bool = True) -> bool:
+        """Модели поиска и распознавания лиц на ускорителе; при ошибке — причина в npu_error/dx_error.
+        load=False — только проверить, что ускоритель и файлы моделей есть."""
         from .vision.detector import NpuFaceDetector
         from .vision.recognizer import NpuFaceEmbedder
 
@@ -241,13 +252,16 @@ class Engine:
         files = {k: find(f"{k}.{ext}") for k in ("yunet_320x256", "yunet_128x128", "sface_112")}
         if ok and not all(files.values()):
             ok, why = False, i18n.tr("нет файлов моделей .{ext} (их устанавливает install.sh)", ext=ext)
+        if ok and not load:
+            return True
         if ok:
             try:
                 det = NpuFaceDetector(files["yunet_320x256"], files["yunet_128x128"], p.detect_threshold,
                                       core=p.npu_core)
                 self._sets[backend] = (det, NpuFaceEmbedder(files["sface_112"], core=p.npu_core))
                 log.info("%s: модели поиска и распознавания лиц загружены", title)
-                return
+                self.status.dx_loaded = accel.DX in self._sets
+                return True
             except Exception as exc:  # noqa: BLE001
                 ok, why = False, str(exc)
         if backend == accel.RK:
@@ -256,6 +270,18 @@ class Engine:
             self.dx_error = why
         wanted = {accel.RK: "npu", accel.DX: "dxm1m"}[backend] == p.accelerator
         log.log(logging.WARNING if wanted else logging.INFO, "%s не используется: %s", title, why)
+        return False
+
+    DX_UNLOAD_S = 60.0   # через сколько после возврата на встроенный NPU выгрузить модели с DX-M1M
+
+    def _unload_dx(self) -> None:
+        """Выгрузка моделей с DX-M1M: прошивка обесточит ядра NPU платы (0 мВ)."""
+        self._sets.pop(accel.DX, None)
+        g = self._gazes.pop(accel.DX, None)
+        if g:
+            g.close()
+        self.status.dx_loaded = False
+        log.info("DX-M1M: модели выгружены, плата в режиме ожидания")
 
     def _use(self, backend: str) -> None:
         """Переключение на набор моделей ускорителя (модели уже загружены — мгновенно)."""
@@ -323,9 +349,26 @@ class Engine:
                 log.debug("Пробная задача на NPU RK3588: %s", exc)
         load, source = self._rk_load(now)
         self.status.rk_load, self.status.rk_load_source = load, source
+        dx_loaded = accel.DX in self._sets
+        if self.active_backend == accel.RK:
+            if load is not None and load >= sel.s.high and not dx_loaded:
+                # загрузка выросла — готовим DX-M1M заранее, пока идёт выдержка перед переключением
+                if not self._try_set(accel.DX):
+                    log.warning("DX-M1M не загрузился (%s) — работа остаётся на встроенном NPU", self.dx_error)
+                    self._selector = None
+                    self.status.offload = False
+                    return
+                self._dx_idle_t = now
+            elif dx_loaded and now - self._dx_idle_t >= self.DX_UNLOAD_S and (load is None or load < sel.s.high):
+                self._unload_dx()
         new = sel.update(now, load)
         if new is None or new == self.active_backend:
             return
+        if new == accel.DX and accel.DX not in self._sets and not self._try_set(accel.DX):
+            sel.current = accel.RK
+            return
+        if new == accel.RK:
+            self._dx_idle_t = now
         self._use(new)
         if new == accel.DX:
             msg = i18n.tr("Встроенный NPU загружен другими программами (≈{load:.0f}%) — поиск и распознавание "

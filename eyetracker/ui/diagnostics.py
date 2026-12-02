@@ -398,8 +398,12 @@ class DiagnosticsTab(QtWidgets.QWidget):
             self.dx_state.setText(tr("недоступен ({why})", why=s.dx_note or eng.dx_error or "—"))
         elif backend == accel.DX:
             self.dx_state.setText(tr("используется — нейросети выполняются на DX-M1M"))
-        elif accel.DX in getattr(eng, "_sets", {}):
-            self.dx_state.setText(tr("в резерве — включится, если встроенный NPU загрузят другие программы"))
+        elif eng.status.offload and eng.status.dx_loaded:
+            self.dx_state.setText(tr("в резерве, модели загружены — встроенный NPU недавно был загружен; "
+                                     "через минуту простоя модели выгрузятся и ядра обесточатся"))
+        elif eng.status.offload:
+            self.dx_state.setText(tr("в резерве — модели не загружены, ядра NPU обесточены; включится за "
+                                     "~0,1 с, если встроенный NPU загрузят другие программы"))
         else:
             self.dx_state.setText(tr("исправен, но не используется программой ({why})",
                                      why=eng.dx_error or tr("так выбрано в настройках")))

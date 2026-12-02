@@ -211,6 +211,7 @@ def test_engine_offloads_to_dx_when_rk_npu_busy(emulated, emulated_dx, monkeypat
     monkeypatch.setattr(accel, "rknpu_debugfs_load", lambda: (load["v"], [load["v"]] * 3))
     monkeypatch.setattr(Engine, "_offload_settings",
                         lambda self: accel.OffloadSettings(high=60, low=30, up_s=0.5, down_s=0.5))
+    monkeypatch.setattr(Engine, "DX_UNLOAD_S", 1.0)
     cfg = Config()
     cfg.processing.fps = cfg.processing.idle_fps = 20
     cfg.processing.cpu_cores = ""
@@ -236,6 +237,8 @@ def test_engine_offloads_to_dx_when_rk_npu_busy(emulated, emulated_dx, monkeypat
         db.add_person("Лена", np.vstack([emb, emb]))
         assert wait(lambda: eng.status.authorized and eng.status.gaze_method == "радужка/npu")
         assert eng.status.accelerator == "NPU RK3588" and eng.status.offload
+        # в резерве модели на DX-M1M не загружены — его ядра обесточены
+        assert not eng.status.dx_loaded and accel.DX not in eng._sets
         load["v"] = 90.0
         assert wait(lambda: eng.status.accelerator == "DX-M1M")
         # поиск и распознавание — на DX-M1M, точки лица (взгляд) — на CPU: в INT8 модель теряет точность
@@ -245,6 +248,8 @@ def test_engine_offloads_to_dx_when_rk_npu_busy(emulated, emulated_dx, monkeypat
         load["v"] = 5.0
         assert wait(lambda: eng.status.accelerator == "NPU RK3588")
         assert eng.status.gaze_method == "радужка/npu"         # модель для NPU уже загружена — не перезапускается
+        assert eng.status.dx_loaded
+        assert wait(lambda: not eng.status.dx_loaded, timeout=6)  # минута простоя (в тесте 1 с) — выгрузка
     finally:
         eng.stop()
     msgs = [e.message for e in store.query(limit=20) if e.type == "accelerator_switch"]
@@ -271,6 +276,8 @@ def test_engine_dx_only_and_fallback(emulated, emulated_dx, monkeypatch, tmp_pat
     e = init("dxm1m")
     assert e.status.accelerator == "DX-M1M" and not e.status.offload
     assert set(e._sets) == {accel.DX}
+    e = init("auto")                       # DX-M1M в резерве: проверен, но модели не загружены
+    assert e.status.offload and not e.status.dx_loaded and set(e._sets) == {accel.RK}
     e = init("auto", offload=False)
     assert e.status.accelerator == "NPU RK3588" and set(e._sets) == {accel.RK}
     monkeypatch.setattr(npu, "availability", lambda: (False, "нет устройства"))
