@@ -2,6 +2,7 @@
 """Проверка моделей .dxnn на плате DEEPX DX-M1M: точность против эталона на CPU и скорость.
 
     python3 scripts/dx_check.py            # из папки программы, на ROCK 5T с установленной DX-M1M
+    python3 scripts/dx_check.py --landmarks a.dxnn b.dxnn   # сравнить варианты модели точек лица
 
 Нужны исходные модели (python3 -m eyetracker --download-models) и тестовые фото
 (scripts/fetch_test_data.sh). Для каждой модели печатает формат входа/выходов, расхождение с CPU
@@ -36,7 +37,29 @@ def timed(fn, n=30):
     return (time.perf_counter() - t0) / n * 1000
 
 
+def compare_landmarks(paths, imgs, cpu_det, task) -> None:
+    """Сравнение нескольких вариантов модели точек лица (.dxnn) с CPU."""
+    g_cpu = GazeEstimator(task, True, backend="opencv")
+    for p in paths:
+        g = GazeEstimator(task, True, backend="npu", rknn_path=Path(p))
+        errs, miss = [], 0
+        for img in imgs:
+            row = cpu_det.detect(img)[0]
+            la, lb = g_cpu._landmarks.detect(img, row), g._landmarks.detect(img, row)
+            if la is None or lb is None:
+                miss += la is not None
+                continue
+            errs.append(float(np.abs(la[0][:, :2] - lb[0][:, :2]).mean()))
+        print(f"{Path(p).name}: метод {g.method}; лицо не найдено {miss} из {len(imgs)}; "
+              f"ср. ошибка точек {max(errs) if errs else float('nan'):.2f} px")
+
+
 def main() -> int:
+    if "--landmarks" in sys.argv:
+        imgs = [canvas(cv2.imread(str(p))) for p in sorted(DATA.glob("*.jpg"))]
+        compare_landmarks(sys.argv[sys.argv.index("--landmarks") + 1:], imgs,
+                          FaceDetector(models.find("yunet"), detect_width=320), models.find("face_landmarker"))
+        return 0
     ok, why = dxrt.availability()
     print(f"DX-M1M: {why}")
     if not ok:
