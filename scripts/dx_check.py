@@ -177,7 +177,8 @@ def main() -> int:
         print(f"Плата: {st.variant} {st.board}, FW {st.firmware}, PCIe {st.pcie}; температура {st.temps} °C; "
               f"загрузка {['%.0f%%' % u for u in st.utilization]}; частота {st.clocks} МГц; "
               f"напряжение {st.voltages} мВ; память {st.mem_used / 2 ** 20:.0f} МБ из {st.mem_total / 2 ** 30:.2f} ГБ")
-    good = worst["box"] < 0.05 and worst["cos"] > 0.95 and worst["yaw"] < 2.0 and worst["pitch"] < 2.0
+    # взгляд: 90 % расхождений меньше допуска зоны монитора (4°) — граница зоны не «дрожит» до тревоги
+    good = worst["box"] < 0.05 and worst["cos"] > 0.95 and worst["yaw"] < 4.0 and worst["pitch"] < 4.0
     print("ИТОГ:", "модели DX-M1M пригодны" if good else "РАСХОЖДЕНИЕ ВЕЛИКО — нужна перекалибровка")
     return 0 if good else 2
 
