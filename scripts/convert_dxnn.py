@@ -147,23 +147,69 @@ def prepare_landmarks(task: Path, dst: Path, tf_python: str, tmp: Path) -> str:
     subprocess.run([tf_python, "-I", "-m", "tf2onnx.convert", "--tflite", str(tfl), "--output", str(raw),
                     "--opset", "17"], check=True)
     m = onnx.load(str(raw))
-    old = m.graph.input[0].name
+    g = m.graph
+    old = g.input[0].name
+    # tf2onnx: вход NHWC → Transpose(0,3,1,2) → свёртки NCHW. Делаем вход сразу NCHW 0..255:
+    # image → Mul(1/255) → (дальше граф без начального Transpose)
+    first_t = next(n for n in g.node if n.op_type == "Transpose" and n.input[0] == old)
+    nchw01 = first_t.output[0]
+    g.node.remove(first_t)
     new = "image"
-    for node in m.graph.node:
-        for k, x in enumerate(node.input):
-            if x == old:
-                node.input[k] = "image_nhwc01"
-    m.graph.initializer.append(numpy_helper.from_array(np.array(1.0 / 255.0, np.float32), "inv255"))
-    m.graph.node.insert(0, helper.make_node("Mul", ["image_nhwc", "inv255"], ["image_nhwc01"], name="scale_255"))
-    m.graph.node.insert(0, helper.make_node("Transpose", [new], ["image_nhwc"], perm=[0, 2, 3, 1],
-                                            name="to_nhwc"))
-    del m.graph.input[:]
-    m.graph.input.append(helper.make_tensor_value_info(new, TensorProto.FLOAT, [1, 3, 256, 256]))
+    g.initializer.append(numpy_helper.from_array(np.array(1.0 / 255.0, np.float32), "inv255"))
+    g.node.insert(0, helper.make_node("Mul", [new, "inv255"], [nchw01], name="scale_255"))
+    del g.input[:]
+    g.input.append(helper.make_tensor_value_info(new, TensorProto.FLOAT, [1, 3, 256, 256]))
+    _npu_friendly(m)
     _free_outputs(m)
     m = onnx.shape_inference.infer_shapes(m)
     onnx.checker.check_model(m)
     onnx.save(m, str(dst))
     return new
+
+
+def _npu_friendly(m) -> None:
+    """Эквивалентные замены операций, с которыми компилятор DX-COM справляется плохо:
+    * Pad по каналам (дополнение нулевыми каналами перед сложением в остаточном блоке) →
+      свёртка 1×1 с единичной матрицей весов [I; 0] — в INT8 точна (веса 0 и 1);
+    * несимметричные отступы свёртки (TF «SAME» с шагом 2) → явный Pad по высоте/ширине."""
+    from onnx import helper, numpy_helper
+
+    g = m.graph
+    init = {i.name: i for i in g.initializer}
+    shapes = {}
+    inferred = __import__("onnx").shape_inference.infer_shapes(m)
+    for vi in list(inferred.graph.value_info) + list(inferred.graph.input):
+        shapes[vi.name] = [d.dim_value for d in vi.type.tensor_type.shape.dim]
+    nodes = list(g.node)
+    for k, n in enumerate(nodes):
+        if n.op_type == "Pad" and n.input[1] in init:
+            pads = numpy_helper.to_array(init[n.input[1]]).tolist()
+            if pads[:5] == [0, 0, 0, 0, 0] and pads[6:] == [0, 0] and pads[5] > 0:
+                c = shapes[n.input[0]][1]
+                w = np.zeros((c + pads[5], c, 1, 1), np.float32)
+                w[np.arange(c), np.arange(c), 0, 0] = 1.0
+                wn = f"{n.name}_chpad_w"
+                g.initializer.append(numpy_helper.from_array(w, wn))
+                conv = helper.make_node("Conv", [n.input[0], wn], list(n.output), name=f"{n.name}_chpad",
+                                        kernel_shape=[1, 1])
+                idx = list(g.node).index(n)
+                g.node.remove(n)
+                g.node.insert(idx, conv)
+        elif n.op_type == "Conv":
+            attrs = {a.name: a for a in n.attribute}
+            if "pads" in attrs and len(set(attrs["pads"].ints)) > 1:
+                t, l, b, r = attrs["pads"].ints[0], attrs["pads"].ints[1], attrs["pads"].ints[2], attrs["pads"].ints[3]
+                pn = f"{n.name}_sp_pads"
+                g.initializer.append(numpy_helper.from_array(np.array([0, 0, t, l, 0, 0, b, r], np.int64), pn))
+                out = f"{n.name}_sp_padded"
+                pad = helper.make_node("Pad", [n.input[0], pn], [out], name=f"{n.name}_sp_pad", mode="constant")
+                n.input[0] = out
+                attrs["pads"].ints[:] = [0, 0, 0, 0]
+                idx = list(g.node).index(n)
+                g.node.insert(idx, pad)
+    used = {x for n in g.node for x in n.input}
+    for i in [i for i in g.initializer if i.name not in used]:
+        g.initializer.remove(i)
 
 
 # ------------------------------------------------------------- calibration

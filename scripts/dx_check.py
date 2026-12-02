@@ -67,7 +67,7 @@ def main() -> int:
     task = models.find("face_landmarker")
     g_cpu = GazeEstimator(task, True, backend="opencv")
     g_dx = GazeEstimator(task, True, backend="npu", rknn_path=files["face_landmarks_256.dxnn"])
-    worst = {"box": 0.0, "roi": 0.0, "cos": 1.0, "yaw": 0.0, "pitch": 0.0}
+    worst = {"box": 0.0, "roi": 0.0, "cos": 1.0, "yaw": 0.0, "pitch": 0.0, "pts": 0.0}
     for img in imgs:
         a, b = cpu_det.detect(img), dx_det.detect(img)
         print(f"лиц: CPU {a.shape[0]}, DX-M1M {b.shape[0]}")
@@ -79,14 +79,21 @@ def main() -> int:
         if ra.shape[0] and rb.shape[0]:
             worst["roi"] = max(worst["roi"], float(np.abs(ra[0, :14] - rb[0, :14]).max() / ra[0, 2]))
         worst["cos"] = min(worst["cos"], float(cpu_emb.embed(img, a[0]) @ dx_emb.embed(img, a[0])))
+        la, lb = g_cpu._landmarks.detect(img, a[0]), g_dx._landmarks.detect(img, a[0])
+        if la is None or lb is None:
+            print(f"  точки лица: CPU {'нет' if la is None else 'есть'}, DX-M1M {'нет' if lb is None else 'есть'}")
+            if (la is None) != (lb is None):
+                worst["yaw"] = worst["pitch"] = 99.0
+            continue
+        worst["pts"] = max(worst["pts"], float(np.abs(la[0][:, :2] - lb[0][:, :2]).mean()))
         sa, sb = g_cpu.estimate(img, a[0]), g_dx.estimate(img, a[0])
-        if sa and sb:
-            worst["yaw"] = max(worst["yaw"], abs(sa.yaw - sb.yaw))
-            worst["pitch"] = max(worst["pitch"], abs(sa.pitch - sb.pitch))
+        worst["yaw"] = max(worst["yaw"], abs(sa.yaw - sb.yaw))
+        worst["pitch"] = max(worst["pitch"], abs(sa.pitch - sb.pitch))
     print(f"Поиск лица: расхождение с CPU {worst['box'] * 100:.1f}% ширины лица (окрестность: "
           f"{worst['roi'] * 100:.1f}%)")
     print(f"Распознавание: сходство с CPU {worst['cos']:.4f} (порог распознавания 0.40)")
-    print(f"Взгляд: расхождение yaw {worst['yaw']:.2f}°, pitch {worst['pitch']:.2f}°")
+    print(f"Взгляд: расхождение точек лица {worst['pts']:.2f} px из 256; yaw {worst['yaw']:.2f}°, "
+          f"pitch {worst['pitch']:.2f}°")
 
     img = imgs[0]
     row = cpu_det.detect(img)[0]
