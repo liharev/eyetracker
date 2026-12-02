@@ -107,9 +107,9 @@ def emulated_dx(monkeypatch, tmp_path):
     monkeypatch.setattr(dxrt, "availability", lambda: (True, "эмуляция"))
     fake = tmp_path / "dxnn"
     fake.mkdir()
-    for n in ("yunet_320x256", "yunet_128x128", "sface_112", "face_landmarks_256"):
+    for n in ("yunet_320x256", "yunet_128x128", "sface_112"):     # точек лица для DX-M1M нет — взгляд на CPU
         (fake / f"{n}.dxnn").write_bytes(b"x")
-    monkeypatch.setattr(models, "find_dxnn", lambda name: fake / name)
+    monkeypatch.setattr(models, "find_dxnn", lambda name: fake / name if (fake / name).exists() else None)
 
 
 def frames():
@@ -238,7 +238,9 @@ def test_engine_offloads_to_dx_when_rk_npu_busy(emulated, emulated_dx, monkeypat
         assert eng.status.accelerator == "NPU RK3588" and eng.status.offload
         load["v"] = 90.0
         assert wait(lambda: eng.status.accelerator == "DX-M1M")
-        assert wait(lambda: eng.status.gaze_method == "радужка/dx-m1m")
+        # поиск и распознавание — на DX-M1M, точки лица (взгляд) — на CPU: в INT8 модель теряет точность
+        assert wait(lambda: eng.status.gaze_method.startswith("радужка/") and "npu" not in eng.status.gaze_method)
+        assert "dx-m1m" not in eng.status.gaze_method
         assert eng.status.authorized == ("Лена",)            # распознавание продолжается на DX-M1M
         load["v"] = 5.0
         assert wait(lambda: eng.status.accelerator == "NPU RK3588")
@@ -247,6 +249,7 @@ def test_engine_offloads_to_dx_when_rk_npu_busy(emulated, emulated_dx, monkeypat
         eng.stop()
     msgs = [e.message for e in store.query(limit=20) if e.type == "accelerator_switch"]
     assert len(msgs) == 2 and "DX-M1M" in msgs[-1]
+    assert dxrt.DxModel is EmulatedDx
 
 
 @need_models

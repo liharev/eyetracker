@@ -64,8 +64,8 @@ def main() -> int:
     print(f"DX-M1M: {why}")
     if not ok:
         return 1
-    files = {n: models.find_dxnn(n) for n in ("yunet_320x256.dxnn", "yunet_128x128.dxnn", "sface_112.dxnn",
-                                              "face_landmarks_256.dxnn")}
+    files = {n: models.find_dxnn(n) for n in ("yunet_320x256.dxnn", "yunet_128x128.dxnn", "sface_112.dxnn")}
+    lm_dx = models.find_dxnn("face_landmarks_256.dxnn")     # необязательна: по умолчанию взгляд на CPU
     missing = [n for n, p in files.items() if p is None]
     if missing:
         print("нет моделей:", ", ".join(missing))
@@ -89,7 +89,7 @@ def main() -> int:
     cpu_emb, dx_emb = FaceEmbedder(models.find("sface")), NpuFaceEmbedder(files["sface_112.dxnn"])
     task = models.find("face_landmarker")
     g_cpu = GazeEstimator(task, True, backend="opencv")
-    g_dx = GazeEstimator(task, True, backend="npu", rknn_path=files["face_landmarks_256.dxnn"])
+    g_dx = GazeEstimator(task, True, backend="npu", rknn_path=lm_dx) if lm_dx else None
     worst = {"box": 0.0, "roi": 0.0, "cos": 1.0, "yaw": 0.0, "pitch": 0.0, "pts": 0.0}
     for img in imgs:
         a, b = cpu_det.detect(img), dx_det.detect(img)
@@ -102,6 +102,8 @@ def main() -> int:
         if ra.shape[0] and rb.shape[0]:
             worst["roi"] = max(worst["roi"], float(np.abs(ra[0, :14] - rb[0, :14]).max() / ra[0, 2]))
         worst["cos"] = min(worst["cos"], float(cpu_emb.embed(img, a[0]) @ dx_emb.embed(img, a[0])))
+        if g_dx is None:
+            continue
         la, lb = g_cpu._landmarks.detect(img, a[0]), g_dx._landmarks.detect(img, a[0])
         if la is None or lb is None:
             print(f"  точки лица: CPU {'нет' if la is None else 'есть'}, DX-M1M {'нет' if lb is None else 'есть'}")
@@ -115,14 +117,18 @@ def main() -> int:
     print(f"Поиск лица: расхождение с CPU {worst['box'] * 100:.1f}% ширины лица (окрестность: "
           f"{worst['roi'] * 100:.1f}%)")
     print(f"Распознавание: сходство с CPU {worst['cos']:.4f} (порог распознавания 0.40)")
-    print(f"Взгляд: расхождение точек лица {worst['pts']:.2f} px из 256; yaw {worst['yaw']:.2f}°, "
-          f"pitch {worst['pitch']:.2f}°")
+    if g_dx is None:
+        print("Взгляд: модели точек лица для DX-M1M нет — при работе на DX-M1M взгляд оценивается на CPU")
+    else:
+        print(f"Взгляд: расхождение точек лица {worst['pts']:.2f} px из 256; yaw {worst['yaw']:.2f}°, "
+              f"pitch {worst['pitch']:.2f}°")
 
     img = imgs[0]
     row = cpu_det.detect(img)[0]
     print("Время вызова на DX-M1M, мс: "
           f"кадр {timed(lambda: dx_det.detect(img)):.1f}; окрестность {timed(lambda: dx_det.detect_rois(img, [row])):.1f}; "
-          f"распознавание {timed(lambda: dx_emb.embed(img, row)):.1f}; взгляд {timed(lambda: g_dx.estimate(img, row)):.1f}")
+          f"распознавание {timed(lambda: dx_emb.embed(img, row)):.1f}"
+          + (f"; взгляд {timed(lambda: g_dx.estimate(img, row)):.1f}" if g_dx else ""))
     st = dxrt.read_status()
     if st:
         print(f"Плата: {st.variant} {st.board}, FW {st.firmware}, PCIe {st.pcie}; температура {st.temps} °C; "

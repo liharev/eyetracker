@@ -373,7 +373,8 @@ def main() -> int:
     for k, (d, n) in calib.items():
         print(f"  {k}: {n} изображений ({d})")
 
-    names = args.only or list(SPECS)
+    # модель точек лица в INT8 теряет точность (проверено на плате) — только по явному --only
+    names = args.only or [n for n in SPECS if not n.startswith("face_landmarks")]
     manifest_path = args.out / "manifest.json"
     manifest = json.loads(manifest_path.read_text()) if manifest_path.exists() else {"models": {}}
     manifest.update(compiler=f"dx-com {com_version}", target="DX-M1 (DX-RT ≥ 3.5, .dxnn v9)", precision="INT8")

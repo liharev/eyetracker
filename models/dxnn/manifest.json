@@ -20,12 +20,6 @@
       "source": "face_recognition_sface_2021dec.onnx",
       "note": "SFace, выровненное лицо 112×112 (RGB, 0..255)",
       "input": "uint8 NHWC 112×112×3"
-    },
-    "face_landmarks_256.dxnn": {
-      "sha256": "bfa75cdd37641e1cc2e43dc0bfb154609fb6bb392f5efb7d27f938d30957bc27",
-      "source": "face_landmarker.task",
-      "note": "478 точек лица, вырезка 256×256 (RGB, 0..255; деление на 255 в модели; граф упрощён для NPU)",
-      "input": "uint8 NHWC 256×256×3"
     }
   }
 }

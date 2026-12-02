@@ -77,13 +77,15 @@ SECTIONS: List[Tuple[str, str, str, List[HelpItem]]] = [
                    "cpu": "Только процессор (CPU)"}),
          H("Переносить работу на DX-M1M, когда встроенный NPU загружен",
            "Только в режиме «Автоматически». Программа следит, насколько встроенный NPU занят другими "
-           "программами, и при устойчивой загрузке выше порога (3 с) переносит все нейросети на DX-M1M — "
-           "мгновенно, модели для обоих ускорителей загружены заранее. Когда загрузка держится ниже половины "
+           "программами, и при устойчивой загрузке выше порога (3 с) переносит поиск и распознавание лиц на "
+           "DX-M1M — мгновенно, модели для обоих ускорителей загружены заранее. Оценка взгляда в это время "
+           "выполняется на CPU (модель точек лица в INT8 на DX-M1M теряет точность). Когда загрузка держится ниже половины "
            "порога 20 с, работа возвращается на встроенный NPU. Каждое переключение записывается в журнал. "
            "Выключено — DX-M1M используется, только если встроенного NPU нет.",
            "“Automatic” mode only. The program watches how busy the built-in NPU is with other programs and, "
-           "when the load stays above the threshold (3 s), moves all neural networks to the DX-M1M — "
-           "instantly, the models for both accelerators are loaded in advance. When the load stays below half "
+           "when the load stays above the threshold (3 s), moves face detection and recognition to the DX-M1M — "
+           "instantly, the models for both accelerators are loaded in advance. Gaze estimation runs on the "
+           "CPU meanwhile (the face landmark model loses accuracy in INT8 on the DX-M1M). When the load stays below half "
            "the threshold for 20 s, work returns to the built-in NPU. Every switch is written to the log. "
            "Off — the DX-M1M is used only if there is no built-in NPU.",
            "processing.dx_offload", "dx_offload"),

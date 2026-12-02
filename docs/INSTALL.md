@@ -484,7 +484,7 @@ gst-launch-1.0 v4l2src device=/dev/video11 ! video/x-raw,format=NV12,width=640,h
 * «не найдена libdxrt.so» — не установлен DX-RT 3.5+ (`DEEPX-AI/dx_rt`:
   `./build.sh --arch aarch64 --install /usr/local`);
 * «DX-RT не видит устройство» — проверьте службу: `systemctl status dxrt.service`, `dxcli --status`;
-* «модели .dxnn: 0 из 4» — повторите `./install.sh` (он копирует модели, если DX-RT установлен).
+* «модели .dxnn: 0 из 3» — повторите `./install.sh` (он копирует модели, если DX-RT установлен).
 
 Проверка точности и скорости моделей на плате:
 

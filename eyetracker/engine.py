@@ -285,6 +285,8 @@ class Engine:
         if backend == accel.RK:
             npu_model = models.find_rknn("face_landmarks_256.rknn")
         elif backend == accel.DX:
+            # Модель точек лица в INT8 (DX-M1M) теряет точность, поэтому по умолчанию её нет и взгляд
+            # оценивается на CPU (LiteRT, 2–3 раза в секунду); файл .dxnn подхватывается, если появится.
             npu_model = models.find_dxnn("face_landmarks_256.dxnn")
         self.gaze = GazeEstimator(lm, p.precise_gaze, self.cfg.gaze.eye_gain,
                                   "npu" if npu_model else p.gaze_backend, npu_model, p.npu_core)
@@ -326,8 +328,8 @@ class Engine:
             return
         self._use(new)
         if new == accel.DX:
-            msg = i18n.tr("Встроенный NPU загружен другими программами (≈{load:.0f}%) — нейросети переведены "
-                          "на DX-M1M", load=load)
+            msg = i18n.tr("Встроенный NPU загружен другими программами (≈{load:.0f}%) — поиск и распознавание "
+                          "лиц переведены на DX-M1M", load=load)
         else:
             msg = i18n.tr("Встроенный NPU освободился (≈{load:.0f}%) — нейросети возвращены на NPU RK3588",
                           load=load)

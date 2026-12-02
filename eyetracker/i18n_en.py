@@ -580,7 +580,8 @@ EN = {
     "на исключённом мониторе {name}": "on the excluded monitor {name}",
     "на мониторе {name}": "on monitor {name}",
     # ------------------------------------------------------------ DEEPX DX-M1M
-    'DEEPX DX-M1M: {why}{board}; модели .dxnn: {n} из 4': 'DEEPX DX-M1M: {why}{board}; .dxnn models: {n} of 4',
+    'DEEPX DX-M1M: {why}{board}; модели .dxnn: {n} из {total}':
+        'DEEPX DX-M1M: {why}{board}; .dxnn models: {n} of {total}',
     ' — запасной ускоритель, когда встроенный NPU загружен':
         ' — standby accelerator for when the built-in NPU is busy',
     'не найдена libdxrt.so (DX-RT 3.5 или новее)': 'libdxrt.so not found (DX-RT 3.5 or newer)',
@@ -591,8 +592,8 @@ EN = {
     '{name}: размер входа {got} байт, модель ожидает {need}':
         '{name}: input size {got} bytes, the model expects {need}',
     '{name}: нет результата': '{name}: no result',
-    'Встроенный NPU загружен другими программами (≈{load:.0f}%) — нейросети переведены на DX-M1M':
-        'The built-in NPU is busy with other programs (≈{load:.0f}%) — neural networks moved to the DX-M1M',
+    'Встроенный NPU загружен другими программами (≈{load:.0f}%) — поиск и распознавание лиц переведены на DX-M1M':
+        'The built-in NPU is busy with other programs (≈{load:.0f}%) — face detection and recognition moved to the DX-M1M',
     'Встроенный NPU освободился (≈{load:.0f}%) — нейросети возвращены на NPU RK3588':
         'The built-in NPU is free again (≈{load:.0f}%) — neural networks moved back to the RK3588 NPU',
     'нет файлов моделей .{ext} (их устанавливает install.sh)':
