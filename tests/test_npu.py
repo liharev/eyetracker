@@ -57,6 +57,9 @@ class EmulatedRknn:
         elif name.startswith("sface"):
             self.net = cv2.dnn.readNetFromONNX(str(models.find("sface")))
             self.output_names = ["fc1"]
+        elif name.startswith("iris"):
+            self.net = cv2.dnn.readNetFromTFLite(np.fromfile(str(models.find("iris_landmark")), np.uint8))
+            self.output_names = list(self.net.getUnconnectedOutLayersNames())
         else:
             with zipfile.ZipFile(models.find("face_landmarker")) as z:
                 self.net = cv2.dnn.readNetFromTFLite(np.frombuffer(z.read("face_landmarks_detector.tflite"),
@@ -73,6 +76,10 @@ class EmulatedRknn:
                 assert img.shape == (128, 128, 3)
             self.net.setInput(cv2.dnn.blobFromImage(img))           # BGR 0..255
             outs = self.net.forward(OUTPUT_NAMES)
+        elif self.name.startswith("iris"):
+            assert img.shape == (64, 64, 3)
+            self.net.setInput(np.ascontiguousarray((img.astype(np.float32) / 255).transpose(2, 0, 1)[None]))
+            outs = self.net.forward(self.output_names)
         elif self.name.startswith("sface"):
             assert img.shape == (112, 112, 3)
             self.net.setInput(cv2.dnn.blobFromImage(img))           # RGB уже подан
@@ -107,7 +114,7 @@ def emulated_dx(monkeypatch, tmp_path):
     monkeypatch.setattr(dxrt, "availability", lambda: (True, "эмуляция"))
     fake = tmp_path / "dxnn"
     fake.mkdir()
-    for n in ("yunet_320x256", "yunet_128x128", "sface_112"):     # точек лица для DX-M1M нет — взгляд на CPU
+    for n in ("yunet_320x256", "yunet_128x128", "sface_112", "face_landmarks_256", "iris_64"):
         (fake / f"{n}.dxnn").write_bytes(b"x")
     monkeypatch.setattr(models, "find_dxnn", lambda name: fake / name if (fake / name).exists() else None)
 
@@ -241,9 +248,8 @@ def test_engine_offloads_to_dx_when_rk_npu_busy(emulated, emulated_dx, monkeypat
         assert not eng.status.dx_loaded and accel.DX not in eng._sets
         load["v"] = 90.0
         assert wait(lambda: eng.status.accelerator == "DX-M1M")
-        # поиск и распознавание — на DX-M1M, точки лица (взгляд) — на CPU: в INT8 модель теряет точность
-        assert wait(lambda: eng.status.gaze_method.startswith("радужка/") and "npu" not in eng.status.gaze_method)
-        assert "dx-m1m" not in eng.status.gaze_method
+        # на DX-M1M всё зрение, включая взгляд: точки лица + радужка 64×64
+        assert wait(lambda: eng.status.gaze_method == "радужка/dx-m1m")
         assert eng.status.authorized == ("Лена",)            # распознавание продолжается на DX-M1M
         load["v"] = 5.0
         assert wait(lambda: eng.status.accelerator == "NPU RK3588")

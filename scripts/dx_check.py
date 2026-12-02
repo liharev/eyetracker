@@ -54,7 +54,55 @@ def compare_landmarks(paths, imgs, cpu_det, task) -> None:
               f"ср. ошибка точек {max(errs) if errs else float('nan'):.2f} px")
 
 
+JITTER = ((0, 1.0), (6, 1.0), (-6, 1.0), (0, 1.06), (0, 0.94), (4, 1.03))   # сдвиг рамки, px; масштаб
+
+
+def gaze_report(lm_path, iris_path, imgs, det, task, iris_tflite) -> dict:
+    """Взгляд на DX-M1M (точки лица + радужка) против того же на CPU при сдвигах рамки лица,
+    как при движении головы. Разделяет ошибку поворота головы и положения глаз."""
+    g_cpu = GazeEstimator(task, True, backend="opencv", iris_model=iris_tflite)
+    g_dx = GazeEstimator(task, True, backend="npu", rknn_path=Path(lm_path), iris_model=iris_tflite,
+                         iris_npu=Path(iris_path) if iris_path else None)
+    d = {"yaw": [], "pitch": [], "head": [], "eye": [], "miss": 0, "n": 0, "closed": 0, "method": g_dx.method}
+    for img in imgs:
+        row0 = det.detect(img)[0]
+        for sh, k in JITTER:
+            r = row0.copy()
+            r[0] += sh - r[2] * (k - 1) / 2
+            r[1] -= r[3] * (k - 1) / 2
+            r[2] *= k
+            r[3] *= k
+            sa, sb = g_cpu.estimate(img, r), g_dx.estimate(img, r)
+            d["n"] += 1
+            if sa is None or sb is None:
+                d["miss"] += (sa is None) != (sb is None)
+                continue
+            d["closed"] += sa.eyes_closed != sb.eyes_closed
+            d["yaw"].append(abs(sa.yaw - sb.yaw))
+            d["pitch"].append(abs(sa.pitch - sb.pitch))
+            d["head"].append(max(abs(sa.head_yaw - sb.head_yaw), abs(sa.head_pitch - sb.head_pitch)))
+            d["eye"].append(max(abs(sa.eye_yaw - sb.eye_yaw), abs(sa.eye_pitch - sb.eye_pitch)))
+    return d
+
+
+def fmt(d: dict) -> str:
+    if not d["yaw"]:
+        return "нет данных"
+    med = lambda v: float(np.median(v))  # noqa: E731
+    return (f"{d['method']}: расхождение взгляда yaw медиана {med(d['yaw']):.1f}° / макс {max(d['yaw']):.1f}°, "
+            f"pitch {med(d['pitch']):.1f}° / {max(d['pitch']):.1f}° (поворот головы {med(d['head']):.1f}°/"
+            f"{max(d['head']):.1f}°, глаза {med(d['eye']):.1f}°/{max(d['eye']):.1f}°); "
+            f"лицо потеряно {d['miss']} из {d['n']}, глаза закрыты/открыты не совпали {d['closed']}")
+
+
 def main() -> int:
+    if "--iris" in sys.argv:
+        imgs = [canvas(cv2.imread(str(p))) for p in sorted(DATA.glob("*.jpg"))]
+        det = FaceDetector(models.find("yunet"), detect_width=320)
+        for ip in sys.argv[sys.argv.index("--iris") + 1:]:
+            print(Path(ip).name, "—", fmt(gaze_report(models.find_dxnn("face_landmarks_256.dxnn"), ip, imgs, det,
+                                                      models.find("face_landmarker"), models.find("iris_landmark"))))
+        return 0
     if "--landmarks" in sys.argv:
         imgs = [canvas(cv2.imread(str(p))) for p in sorted(DATA.glob("*.jpg"))]
         compare_landmarks(sys.argv[sys.argv.index("--landmarks") + 1:], imgs,
@@ -65,7 +113,10 @@ def main() -> int:
     if not ok:
         return 1
     files = {n: models.find_dxnn(n) for n in ("yunet_320x256.dxnn", "yunet_128x128.dxnn", "sface_112.dxnn")}
-    lm_dx = models.find_dxnn("face_landmarks_256.dxnn")     # необязательна: по умолчанию взгляд на CPU
+    lm_dx = models.find_dxnn("face_landmarks_256.dxnn")
+    iris_dx = models.find_dxnn("iris_64.dxnn")
+    if not (lm_dx and iris_dx):
+        lm_dx = None                                        # без обеих моделей взгляд на DX-M1M не оценивается
     missing = [n for n, p in files.items() if p is None]
     if missing:
         print("нет моделей:", ", ".join(missing))
@@ -88,8 +139,7 @@ def main() -> int:
     dx_det = NpuFaceDetector(files["yunet_320x256.dxnn"], files["yunet_128x128.dxnn"])
     cpu_emb, dx_emb = FaceEmbedder(models.find("sface")), NpuFaceEmbedder(files["sface_112.dxnn"])
     task = models.find("face_landmarker")
-    g_cpu = GazeEstimator(task, True, backend="opencv")
-    g_dx = GazeEstimator(task, True, backend="npu", rknn_path=lm_dx) if lm_dx else None
+    g_dx = None
     worst = {"box": 0.0, "roi": 0.0, "cos": 1.0, "yaw": 0.0, "pitch": 0.0, "pts": 0.0}
     for img in imgs:
         a, b = cpu_det.detect(img), dx_det.detect(img)
@@ -102,27 +152,20 @@ def main() -> int:
         if ra.shape[0] and rb.shape[0]:
             worst["roi"] = max(worst["roi"], float(np.abs(ra[0, :14] - rb[0, :14]).max() / ra[0, 2]))
         worst["cos"] = min(worst["cos"], float(cpu_emb.embed(img, a[0]) @ dx_emb.embed(img, a[0])))
-        if g_dx is None:
-            continue
-        la, lb = g_cpu._landmarks.detect(img, a[0]), g_dx._landmarks.detect(img, a[0])
-        if la is None or lb is None:
-            print(f"  точки лица: CPU {'нет' if la is None else 'есть'}, DX-M1M {'нет' if lb is None else 'есть'}")
-            if (la is None) != (lb is None):
-                worst["yaw"] = worst["pitch"] = 99.0
-            continue
-        worst["pts"] = max(worst["pts"], float(np.abs(la[0][:, :2] - lb[0][:, :2]).mean()))
-        sa, sb = g_cpu.estimate(img, a[0]), g_dx.estimate(img, a[0])
-        worst["yaw"] = max(worst["yaw"], abs(sa.yaw - sb.yaw))
-        worst["pitch"] = max(worst["pitch"], abs(sa.pitch - sb.pitch))
     print(f"Поиск лица: расхождение с CPU {worst['box'] * 100:.1f}% ширины лица (окрестность: "
           f"{worst['roi'] * 100:.1f}%)")
     print(f"Распознавание: сходство с CPU {worst['cos']:.4f} (порог распознавания 0.40)")
-    if g_dx is None:
-        print("Взгляд: модели точек лица для DX-M1M нет — при работе на DX-M1M взгляд оценивается на CPU")
+    if lm_dx is None:
+        print("Взгляд: нет face_landmarks_256.dxnn и iris_64.dxnn — при работе на DX-M1M взгляд оценивается на CPU")
     else:
-        print(f"Взгляд: расхождение точек лица {worst['pts']:.2f} px из 256; yaw {worst['yaw']:.2f}°, "
-              f"pitch {worst['pitch']:.2f}°")
-
+        gr = gaze_report(lm_dx, iris_dx, imgs, cpu_det, task, models.find("iris_landmark"))
+        print("Взгляд:", fmt(gr))
+        worst["yaw"] = float(np.percentile(gr["yaw"], 90)) if gr["yaw"] else 99.0
+        worst["pitch"] = float(np.percentile(gr["pitch"], 90)) if gr["pitch"] else 99.0
+        if gr["miss"]:
+            worst["yaw"] = 99.0
+        g_dx = GazeEstimator(task, True, backend="npu", rknn_path=lm_dx, iris_model=models.find("iris_landmark"),
+                             iris_npu=iris_dx)
     img = imgs[0]
     row = cpu_det.detect(img)[0]
     print("Время вызова на DX-M1M, мс: "

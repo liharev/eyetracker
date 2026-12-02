@@ -38,10 +38,16 @@ SPECS = {
     "sface_112.rknn": dict(src="face_recognition_sface_2021dec.onnx", kind="onnx", input="data",
                            shape=[1, 3, 112, 112], mean=[0, 0, 0], std=[1, 1, 1],
                            note="SFace, выровненное лицо 112×112 (RGB, 0..255)"),
+    "iris_64.rknn": dict(src="iris_landmark.tflite", kind="tflite", input=None,
+                         shape=[1, 64, 64, 3], mean=[0, 0, 0], std=[255, 255, 255],
+                         note="MediaPipe Iris: глаз 64×64 → контур глаза и радужка (RGB, 0..255 → 0..1)"),
     "face_landmarks_256.rknn": dict(src="face_landmarker.task", kind="tflite", input=None,
                                     shape=[1, 256, 256, 3], mean=[0, 0, 0], std=[255, 255, 255],
                                     note="478 точек лица, вырезка 256×256 (RGB, 0..255 → 0..1)"),
 }
+
+
+TF_PYTHON = None
 
 
 def sha256(path: Path) -> str:
@@ -50,9 +56,23 @@ def sha256(path: Path) -> str:
 
 def build(rknn_cls, spec: dict, models: Path, tmp: Path):
     r = rknn_cls(verbose=False)
-    r.config(target_platform="rk3588", mean_values=[spec["mean"]], std_values=[spec["std"]])
+    via_onnx = spec["src"].endswith(".tflite") and TF_PYTHON
+    # через ONNX деление на 255 уже внутри графа — вход 0..255 без нормализации
+    std = [1, 1, 1] if via_onnx else spec["std"]
+    # fuse_pad_into_conv в rknn-toolkit2 2.5.0 падает на явном Pad перед свёрткой (ValueError read-only)
+    extra = {"disable_rules": ["fuse_pad_into_conv"]} if via_onnx else {}
+    r.config(target_platform="rk3588", mean_values=[spec["mean"]], std_values=[std], **extra)
     if spec["kind"] == "onnx":
         ret = r.load_onnx(str(models / spec["src"]), inputs=[spec["input"]], input_size_list=[spec["shape"]])
+    elif via_onnx:
+        # TFLite → ONNX через tf2onnx (вход NCHW 0..255, деление на 255 внутри графа) — без TensorFlow здесь
+        from convert_dxnn import prepare_landmarks
+        onnx_path = tmp / (Path(spec["src"]).stem + ".onnx")
+        size = spec["shape"][1]
+        inp = prepare_landmarks(models / spec["src"], onnx_path, TF_PYTHON, tmp, size=size)
+        ret = r.load_onnx(str(onnx_path), inputs=[inp], input_size_list=[[1, 3, size, size]])
+    elif spec["src"].endswith(".tflite"):
+        ret = r.load_tflite(str(models / spec["src"]))
     else:
         tfl = tmp / "face_landmarks_detector.tflite"
         with zipfile.ZipFile(models / spec["src"]) as z:
@@ -118,6 +138,23 @@ def check(name: str, r, models: Path, images) -> str:
             b = np.asarray(r.inference(inputs=[cv2.cvtColor(aligned, cv2.COLOR_BGR2RGB)], data_format="nhwc")[0]).ravel()
             cos = float(a @ b / np.linalg.norm(a) / np.linalg.norm(b))
             lines.append(f"сходство с CPU {cos:.4f}")
+        elif name.startswith("iris"):
+            sys.path.insert(0, str(ROOT))
+            from eyetracker.vision.iris import EYES, eye_transform
+            from eyetracker.vision.landmarks import INPUT, crop_transform, make_runner, read_task
+            m, _ = crop_transform(row)
+            rgb = cv2.cvtColor(cv2.warpAffine(lb, m, (INPUT, INPUT)), cv2.COLOR_BGR2RGB)
+            pts, _ = make_runner(read_task(models / "face_landmarker.task")[0], "opencv").run(rgb)
+            net = cv2.dnn.readNetFromTFLite(np.fromfile(str(models / "iris_landmark.tflite"), np.uint8))
+            errs = []
+            for eye in EYES:
+                em = eye_transform(pts[eye["mesh"][0], :2], pts[eye["mesh"][1], :2], eye["flip"])
+                e = cv2.warpAffine(rgb, em, (64, 64), borderMode=cv2.BORDER_REPLICATE)
+                net.setInput(np.ascontiguousarray((e.astype(np.float32) / 255).transpose(2, 0, 1)[None]))
+                ref_o = sorted(net.forward(net.getUnconnectedOutLayersNames()), key=lambda t: t.size)
+                got_o = sorted((np.asarray(o) for o in r.inference(inputs=[e], data_format="nhwc")), key=lambda t: t.size)
+                errs += [np.abs(a.reshape(-1, 3)[:, :2] - b.reshape(-1, 3)[:, :2]).max() for a, b in zip(ref_o, got_o)]
+            lines.append(f"макс. расхождение точек {max(errs):.2f} px из 64")
         else:
             sys.path.insert(0, str(ROOT))
             from eyetracker.vision.landmarks import INPUT, crop_transform
@@ -139,8 +176,13 @@ def main() -> int:
     ap.add_argument("--models", type=Path, required=True, help="папка с исходными моделями")
     ap.add_argument("--out", type=Path, default=ROOT / "models" / "rknn")
     ap.add_argument("--no-check", action="store_true")
+    ap.add_argument("--tf-python", help="Python с tf2onnx: модели TFLite загружаются через ONNX (без TensorFlow)")
+    ap.add_argument("--only", nargs="*", help="собрать только эти модели (остальные в manifest.json сохраняются)")
     args = ap.parse_args()
     from rknn.api import RKNN
+    global TF_PYTHON
+    TF_PYTHON = args.tf_python
+    sys.path.insert(0, str(Path(__file__).resolve().parent))
     try:
         from importlib.metadata import version
         toolkit = version("rknn-toolkit2")
@@ -150,8 +192,12 @@ def main() -> int:
     tmp = args.out / ".tmp"
     tmp.mkdir(exist_ok=True)
     images = [] if args.no_check else test_images()
-    manifest = {"toolkit": toolkit, "target": "rk3588", "models": {}}
+    mpath = args.out / "manifest.json"
+    manifest = json.loads(mpath.read_text(encoding="utf-8")) if args.only and mpath.exists() else {"models": {}}
+    manifest.update(toolkit=toolkit, target="rk3588")
     for name, spec in SPECS.items():
+        if args.only and name not in args.only:
+            continue
         print(f"== {name}: {spec['note']}")
         r = build(RKNN, spec, args.models, tmp)
         path = args.out / name
@@ -162,7 +208,7 @@ def main() -> int:
         print(f"   {path.stat().st_size / 1e6:.1f} МБ; проверка: {report}")
         manifest["models"][name] = {"sha256": sha256(path), "source": spec["src"], "note": spec["note"],
                                     "check": report}
-    (args.out / "manifest.json").write_text(json.dumps(manifest, ensure_ascii=False, indent=2), encoding="utf-8")
+    mpath.write_text(json.dumps(manifest, ensure_ascii=False, indent=2), encoding="utf-8")
     for p in tmp.iterdir():
         p.unlink()
     tmp.rmdir()

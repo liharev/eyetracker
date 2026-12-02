@@ -78,14 +78,15 @@ SECTIONS: List[Tuple[str, str, str, List[HelpItem]]] = [
          H("Переносить работу на DX-M1M, когда встроенный NPU загружен",
            "Только в режиме «Автоматически». Программа следит, насколько встроенный NPU занят другими "
            "программами, и при устойчивой загрузке выше порога (3 с) переносит поиск и распознавание лиц на "
-           "DX-M1M — мгновенно, модели для обоих ускорителей загружены заранее. Оценка взгляда в это время "
-           "выполняется на CPU (модель точек лица в INT8 на DX-M1M теряет точность). Когда загрузка держится ниже половины "
+           "DX-M1M, вместе с оценкой взгляда (модель точек лица и модель радужки 64×64 на каждый глаз). Модели "
+           "загружаются на DX-M1M за ~0,1 с, а в резерве не загружены — ядра платы обесточены. Когда загрузка держится ниже половины "
            "порога 20 с, работа возвращается на встроенный NPU. Каждое переключение записывается в журнал. "
            "Выключено — DX-M1M используется, только если встроенного NPU нет.",
            "“Automatic” mode only. The program watches how busy the built-in NPU is with other programs and, "
-           "when the load stays above the threshold (3 s), moves face detection and recognition to the DX-M1M — "
-           "instantly, the models for both accelerators are loaded in advance. Gaze estimation runs on the "
-           "CPU meanwhile (the face landmark model loses accuracy in INT8 on the DX-M1M). When the load stays below half "
+           "when the load stays above the threshold (3 s), moves face detection and recognition to the DX-M1M, "
+           "together with gaze estimation (the face landmark model and a 64×64 iris model per eye). The models "
+           "load onto the DX-M1M in ~0.1 s and are not loaded while in reserve — the board cores are powered "
+           "down. When the load stays below half "
            "the threshold for 20 s, work returns to the built-in NPU. Every switch is written to the log. "
            "Off — the DX-M1M is used only if there is no built-in NPU.",
            "processing.dx_offload", "dx_offload"),

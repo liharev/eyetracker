@@ -20,6 +20,18 @@
       "source": "face_recognition_sface_2021dec.onnx",
       "note": "SFace, выровненное лицо 112×112 (RGB, 0..255)",
       "input": "uint8 NHWC 112×112×3"
+    },
+    "face_landmarks_256.dxnn": {
+      "sha256": "d896ae13d6d051ae7a8dfc2a3f5d228031cfa26c7d7f8bb9f51f0371a006747c",
+      "source": "face_landmarker.task",
+      "note": "478 точек лица (RGB 0..255), INT8 + Q-PRO; используется для поворота головы и положения глаз",
+      "input": "uint8 NHWC 256×256×3"
+    },
+    "iris_64.dxnn": {
+      "sha256": "87d364fc91565cc7bda1d68e8f41b2c5b0122bed25f965f2f7fb8aee3669c7b2",
+      "source": "iris_landmark.tflite",
+      "note": "MediaPipe Iris: глаз 64×64 → контур глаза и радужка (RGB 0..255), INT8",
+      "input": "uint8 NHWC 64×64×3"
     }
   }
 }

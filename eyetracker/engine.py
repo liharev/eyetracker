@@ -307,15 +307,21 @@ class Engine:
         if old:
             old.close()
         lm = models.ensure("face_landmarker", self.allow_download) if p.precise_gaze else None
-        npu_model = None
+        iris = models.ensure("iris_landmark", self.allow_download) if p.precise_gaze else None
+        npu_model = iris_npu = None
         if backend == accel.RK:
             npu_model = models.find_rknn("face_landmarks_256.rknn")
+            iris_npu = models.find_rknn("iris_64.rknn")
         elif backend == accel.DX:
-            # Модель точек лица в INT8 (DX-M1M) теряет точность, поэтому по умолчанию её нет и взгляд
-            # оценивается на CPU (LiteRT, 2–3 раза в секунду); файл .dxnn подхватывается, если появится.
+            # На DX-M1M (INT8) модель точек лица даёт только поворот головы и положение глаз для вырезки:
+            # сами глаза (радужка, уголки, веки) уточняет модель радужки 64×64 — её точность в INT8 высокая.
             npu_model = models.find_dxnn("face_landmarks_256.dxnn")
+            iris_npu = models.find_dxnn("iris_64.dxnn")
+            if npu_model is None or iris_npu is None:
+                npu_model = iris_npu = None     # без обеих моделей — взгляд на CPU
         self.gaze = GazeEstimator(lm, p.precise_gaze, self.cfg.gaze.eye_gain,
-                                  "npu" if npu_model else p.gaze_backend, npu_model, p.npu_core)
+                                  "npu" if npu_model else p.gaze_backend, npu_model, p.npu_core,
+                                  iris_model=iris, iris_npu=iris_npu)
         self._gazes[backend] = self.gaze
         self.status.gaze_method = self.gaze.method
 

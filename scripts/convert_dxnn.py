@@ -49,7 +49,9 @@ SPECS = {
                                note="YuNet, окрестность лица (BGR, 0..255)"),
     "sface_112.dxnn": dict(src="face_recognition_sface_2021dec.onnx", size=(112, 112),
                            note="SFace, выровненное лицо 112×112 (RGB, 0..255)"),
-    "face_landmarks_256.dxnn": dict(src="face_landmarker.task", size=(256, 256),
+    "iris_64.dxnn": dict(src="iris_landmark.tflite", size=(64, 64),
+                         note="MediaPipe Iris: глаз 64×64 → контур глаза и радужка (RGB, 0..255; деление на 255 в модели)"),
+    "face_landmarks_256.dxnn": dict(src="face_landmarker.task", size=(256, 256), q_pro=True,
                                     note="478 точек лица, вырезка 256×256 (RGB, 0..255; деление на 255 в модели)"),
 }
 
@@ -135,15 +137,19 @@ def prepare_sface(src: Path, dst: Path) -> str:
     return "data"
 
 
-def prepare_landmarks(task: Path, dst: Path, tf_python: str, tmp: Path) -> str:
-    """TFLite → ONNX (tf2onnx), затем вход NCHW 0..255: Transpose → Mul(1/255) → исходный вход NHWC 0..1."""
+def prepare_landmarks(src: Path, dst: Path, tf_python: str, tmp: Path, size: int = 256) -> str:
+    """TFLite → ONNX (tf2onnx), затем вход NCHW 0..255: Mul(1/255) → граф без начального Transpose.
+    src — face_landmarker.task (модель точек лица) или .tflite (модель радужки)."""
     import onnx
     from onnx import TensorProto, helper, numpy_helper
 
-    tfl = tmp / "face_landmarks_detector.tflite"
-    with zipfile.ZipFile(task) as z:
-        tfl.write_bytes(z.read("face_landmarks_detector.tflite"))
-    raw = tmp / "face_landmarks_raw.onnx"
+    if src.suffix == ".task":
+        tfl = tmp / "face_landmarks_detector.tflite"
+        with zipfile.ZipFile(src) as z:
+            tfl.write_bytes(z.read("face_landmarks_detector.tflite"))
+    else:
+        tfl = src
+    raw = tmp / f"{dst.stem}_raw.onnx"
     subprocess.run([tf_python, "-I", "-m", "tf2onnx.convert", "--tflite", str(tfl), "--output", str(raw),
                     "--opset", "17"], check=True)
     m = onnx.load(str(raw))
@@ -158,7 +164,7 @@ def prepare_landmarks(task: Path, dst: Path, tf_python: str, tmp: Path) -> str:
     g.initializer.append(numpy_helper.from_array(np.array(1.0 / 255.0, np.float32), "inv255"))
     g.node.insert(0, helper.make_node("Mul", [new, "inv255"], [nchw01], name="scale_255"))
     del g.input[:]
-    g.input.append(helper.make_tensor_value_info(new, TensorProto.FLOAT, [1, 3, 256, 256]))
+    g.input.append(helper.make_tensor_value_info(new, TensorProto.FLOAT, [1, 3, size, size]))
     _npu_friendly(m)
     _free_outputs(m)
     m = onnx.shape_inference.infer_shapes(m)
@@ -286,7 +292,11 @@ def build_calibration(photos: Path, out: Path, yunet: Path, per_photo: int, seed
     без перестановки каналов (на диске они выглядят «синими», это нормально)."""
     rnd = random.Random(seed)
     det = cv2.FaceDetectorYN.create(str(yunet), "", (320, 320), 0.6, 0.3, 50)
-    dirs = {k: out / k for k in ("full", "roi", "sface", "landmarks")}
+    from eyetracker.vision import iris as iris_mod
+
+    mesh_model, _ = lm_mod.read_task(yunet.parent / "face_landmarker.task")
+    mesh = lm_mod.make_runner(mesh_model, "opencv")
+    dirs = {k: out / k for k in ("full", "roi", "sface", "landmarks", "iris")}
     for d in dirs.values():
         d.mkdir(parents=True, exist_ok=True)
     counts = {k: len(list(d.glob("*.png"))) for k, d in dirs.items()}
@@ -316,6 +326,21 @@ def build_calibration(photos: Path, out: Path, yunet: Path, per_photo: int, seed
                 counts["roi"] += 1
                 counts["sface"] += 1
                 counts["landmarks"] += 1
+                # вырезки глаз 64×64 — по точкам модели лица (CPU) с небольшой ошибкой положения уголков
+                m0, _ = lm_mod.crop_transform(row)
+                face = cv2.cvtColor(cv2.warpAffine(src, m0, (256, 256), flags=cv2.INTER_LINEAR), cv2.COLOR_BGR2RGB)
+                pts, logit = mesh.run(face)
+                if logit < 0:
+                    continue
+                for k, eye in enumerate(iris_mod.EYES):
+                    a, b = pts[eye["mesh"][0], :2].copy(), pts[eye["mesh"][1], :2].copy()
+                    wid = float(np.linalg.norm(b - a))
+                    a += [rnd.uniform(-0.06, 0.06) * wid, rnd.uniform(-0.06, 0.06) * wid]
+                    b += [rnd.uniform(-0.06, 0.06) * wid, rnd.uniform(-0.06, 0.06) * wid]
+                    em = iris_mod.eye_transform(a, b, eye["flip"])
+                    eye_img = cv2.warpAffine(face, em, (64, 64), flags=cv2.INTER_LINEAR, borderMode=cv2.BORDER_REPLICATE)
+                    cv2.imwrite(str(dirs["iris"] / f"{tag}_{k}.png"), eye_img)
+                    counts["iris"] += 1
     return {k: (dirs[k], counts[k]) for k in dirs}
 
 
@@ -373,8 +398,7 @@ def main() -> int:
     for k, (d, n) in calib.items():
         print(f"  {k}: {n} изображений ({d})")
 
-    # модель точек лица в INT8 теряет точность (проверено на плате) — только по явному --only
-    names = args.only or [n for n in SPECS if not n.startswith("face_landmarks")]
+    names = args.only or list(SPECS)
     manifest_path = args.out / "manifest.json"
     manifest = json.loads(manifest_path.read_text()) if manifest_path.exists() else {"models": {}}
     manifest.update(compiler=f"dx-com {com_version}", target="DX-M1 (DX-RT ≥ 3.5, .dxnn v9)", precision="INT8")
@@ -389,11 +413,14 @@ def main() -> int:
         elif name.startswith("sface"):
             inp = prepare_sface(args.models / spec["src"], onnx_path)
             data = calib["sface"][0]
+        elif name.startswith("iris"):
+            inp = prepare_landmarks(args.models / spec["src"], onnx_path, args.tf_python, work, size=64)
+            data = calib["iris"][0]
         else:
             inp = prepare_landmarks(args.models / spec["src"], onnx_path, args.tf_python, work)
             data = calib["landmarks"][0]
         built = compile_model(args.dxcom, onnx_path, inp, h, w, data, work / "compiled", args.calibration_num,
-                              args.q_pro)
+                              args.q_pro or spec.get("q_pro", False))
         dst = args.out / name
         shutil.copyfile(built, dst)
         manifest.setdefault("models", {})[name] = {"sha256": sha256(dst), "source": spec["src"], "note": spec["note"],

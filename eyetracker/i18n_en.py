@@ -180,7 +180,7 @@ EN = {
     "LiteRT {v}: модель точек лица выполняется через LiteRT (быстрее)":
         "LiteRT {v}: the face landmark model runs on LiteRT (faster)",
     "Модель {key}: {path}": "Model {key}: {path}",
-    "NPU RK3588: {why}; модели .rknn: {n} из 4": "RK3588 NPU: {why}; .rknn models: {n} of 4",
+    "NPU RK3588: {why}; модели .rknn: {n} из {total}": "RK3588 NPU: {why}; .rknn models: {n} of {total}",
     "не найдены": "not found",
     "система однородная": "homogeneous system",
     "OpenCV: НЕ УСТАНОВЛЕН": "OpenCV: NOT INSTALLED",

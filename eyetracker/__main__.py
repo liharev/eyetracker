@@ -80,10 +80,9 @@ def cmd_check() -> int:
         print(tr("Модель {key}: {path}", key=key,
                  path=models.find(key) or tr("нет (python3 -m eyetracker --download-models)")))
     ok, why = npu.availability()
-    rknn = [n for n in ("yunet_320x256.rknn", "yunet_128x128.rknn", "sface_112.rknn", "face_landmarks_256.rknn")
-            if models.find_rknn(n)]
-    print(tr("NPU RK3588: {why}; модели .rknn: {n} из 4", why=why, n=len(rknn))
-          + (tr(" — нейросети будут выполняться на NPU") if ok and len(rknn) == 4 else ""))
+    rknn = [n for n in RKNN_FILES if models.find_rknn(n)]
+    print(tr("NPU RK3588: {why}; модели .rknn: {n} из {total}", why=why, n=len(rknn), total=len(RKNN_FILES))
+          + (tr(" — нейросети будут выполняться на NPU") if ok and len(rknn) == len(RKNN_FILES) else ""))
     from . import dxrt
     ok, why = dxrt.availability()
     dxnn = [n for n in DXNN_FILES if models.find_dxnn(n)]
@@ -101,8 +100,10 @@ def cmd_check() -> int:
     return 0
 
 
-# модель точек лица на DX-M1M не используется: в INT8 она теряет точность — взгляд на CPU (LiteRT)
-DXNN_FILES = ("yunet_320x256.dxnn", "yunet_128x128.dxnn", "sface_112.dxnn")
+RKNN_FILES = ("yunet_320x256.rknn", "yunet_128x128.rknn", "sface_112.rknn", "face_landmarks_256.rknn",
+              "iris_64.rknn")
+DXNN_FILES = ("yunet_320x256.dxnn", "yunet_128x128.dxnn", "sface_112.dxnn", "face_landmarks_256.dxnn",
+              "iris_64.dxnn")
 
 
 def cmd_install_icons() -> int:

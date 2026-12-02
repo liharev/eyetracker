@@ -112,7 +112,8 @@ class GazeEstimator:
     """precise=True — модель точек лица (LiteRT или OpenCV DNN); иначе — поворот головы по YuNet."""
 
     def __init__(self, landmarker_model: Optional[Path], precise: bool = True, eye_gain: float = 2.5,
-                 backend: str = "auto", rknn_path: Optional[Path] = None, core: str = "auto"):
+                 backend: str = "auto", rknn_path: Optional[Path] = None, core: str = "auto",
+                 iris_model: Optional[Path] = None, iris_npu: Optional[Path] = None):
         self.eye_gain = eye_gain
         self._landmarks = None
         self.method = "head"
@@ -127,14 +128,32 @@ class GazeEstimator:
                         raise
                     log.warning("Модель точек лица на NPU не запустилась (%s) — используется CPU", exc)
                     self._landmarks = FaceLandmarks(landmarker_model, "auto")
+                self._landmarks.iris = self._make_iris(iris_model, iris_npu, backend, core)
                 self.method = tr("радужка") + "/" + self._landmarks.backend
-                log.info("Оценка взгляда: модель точек лица (%s, 1 поток), радужка + поворот головы",
-                         self._landmarks.backend)
+                if self._landmarks.iris is not None and self._landmarks.iris.backend != self._landmarks.backend:
+                    self.method += "+" + self._landmarks.iris.backend
+                log.info("Оценка взгляда: модель точек лица (%s, 1 поток), радужка (%s) + поворот головы",
+                         self._landmarks.backend, self._landmarks.iris.backend if self._landmarks.iris else "—")
             except Exception as exc:  # noqa: BLE001
                 log.warning("Модель точек лица недоступна (%s) — оценка по повороту головы", exc)
                 self._landmarks = None
         if self._landmarks is None:
             log.info("Оценка взгляда: поворот головы по 5 точкам YuNet")
+
+    @staticmethod
+    def _make_iris(tflite: Optional[Path], npu_path: Optional[Path], backend: str, core: str):
+        """Модель радужки: на ускорителе, если есть файл для него, иначе на CPU; без файла — None
+        (тогда глаза берутся из модели точек лица)."""
+        from .iris import IrisRefiner
+
+        for path in ([npu_path] if npu_path else []) + [None]:
+            if path is None and not tflite:
+                break
+            try:
+                return IrisRefiner(tflite, path, "auto" if backend == "npu" else backend, core)
+            except Exception as exc:  # noqa: BLE001
+                log.warning("Модель радужки (%s) не запустилась: %s", path or "CPU", exc)
+        return None
 
     def close(self) -> None:
         self._landmarks = None

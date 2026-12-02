@@ -195,21 +195,28 @@ def make_runner(model: bytes, backend: str = "auto", rknn_path=None, core: str =
 class FaceLandmarks:
     """Точки лица + поворот головы для лица, найденного YuNet."""
 
-    def __init__(self, task_path: Path, backend: str = "auto", rknn_path=None, core: str = "auto"):
+    def __init__(self, task_path: Path, backend: str = "auto", rknn_path=None, core: str = "auto", iris=None):
         model, geometry = read_task(Path(task_path))
         self._mesh, self._basis_ids, self._basis_w = parse_geometry(geometry)
         self._runner = make_runner(model, backend, rknn_path, core)
         self.backend = self._runner.name
+        self.iris = iris      # IrisRefiner: глаза уточняются моделью радужки (64×64 на глаз)
+        # INT8 (DX-M1M) занижает уверенность «в вырезке лицо»; лицо уже подтверждено детектором YuNet,
+        # поэтому для него порог мягче — отсекаются только явные промахи (профиль, затылок)
+        self.presence_logit_min = -4.0 if self.backend == "dx-m1m" else math.log(PRESENCE_MIN / (1 - PRESENCE_MIN))
 
     def detect(self, frame: np.ndarray, row: np.ndarray):
         """→ (точки 478×3 в координатах вырезки, поворот головы R, наклон roll) или None."""
         m, roll = crop_transform(row)
         crop = cv2.warpAffine(frame, m, (INPUT, INPUT), flags=cv2.INTER_LINEAR,
                               borderMode=cv2.BORDER_CONSTANT, borderValue=0)
-        pts, logit = self._runner.run(cv2.cvtColor(crop, cv2.COLOR_BGR2RGB))
-        if 1.0 / (1.0 + math.exp(-logit)) < PRESENCE_MIN:
+        rgb = cv2.cvtColor(crop, cv2.COLOR_BGR2RGB)
+        pts, logit = self._runner.run(rgb)
+        if logit < self.presence_logit_min:
             return None
         # в правую систему координат эталонной модели: X вправо, Y вверх, Z к наблюдателю
         dst = np.stack([pts[self._basis_ids, 0], -pts[self._basis_ids, 1], -pts[self._basis_ids, 2]], 1)
         rot = procrustes_rotation(self._mesh[self._basis_ids], dst, self._basis_w)
+        if self.iris is not None:
+            pts = self.iris.refine(rgb, pts)
         return pts, rot, roll

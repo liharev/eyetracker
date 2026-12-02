@@ -171,7 +171,7 @@ cd ~/eyetracker && ./install.sh
 ```
 OpenCV 4.x/5.x: YuNet=да
 LiteRT 1.x: модель точек лица выполняется через LiteRT   ← или «нет» — тогда через OpenCV
-NPU RK3588: готов; модели .rknn: 4 из 4 — нейросети будут выполняться на NPU
+NPU RK3588: готов; модели .rknn: 5 из 5 — нейросети будут выполняться на NPU
 Qt: pyqt5
 Модель yunet: /home/radxa/.local/share/eyetracker/models/...
 Модель sface: ...
@@ -484,7 +484,7 @@ gst-launch-1.0 v4l2src device=/dev/video11 ! video/x-raw,format=NV12,width=640,h
 * «не найдена libdxrt.so» — не установлен DX-RT 3.5+ (`DEEPX-AI/dx_rt`:
   `./build.sh --arch aarch64 --install /usr/local`);
 * «DX-RT не видит устройство» — проверьте службу: `systemctl status dxrt.service`, `dxcli --status`;
-* «модели .dxnn: 0 из 3» — повторите `./install.sh` (он копирует модели, если DX-RT установлен).
+* «модели .dxnn: 0 из 5» — повторите `./install.sh` (он копирует модели, если DX-RT установлен).
 
 Проверка точности и скорости моделей на плате:
 

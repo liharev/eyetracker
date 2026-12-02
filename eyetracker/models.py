@@ -49,6 +49,14 @@ MODELS = {
         "64184e229b263107bc2b804c6625db1341ff2bb731874b0bcc2fe6544e0bc9ff",
         required=False,
     ),
+    # модель радужки MediaPipe Iris: 64×64 на глаз — точнее положение радужки, уголков и век
+    "iris_landmark": ModelSpec(
+        "iris_landmark",
+        "iris_landmark.tflite",
+        "https://storage.googleapis.com/mediapipe-assets/iris_landmark.tflite",
+        "d1744d2a09c25f501d39eba4faff47e53ecca8852c5ce19bce8eeac39357521f",
+        required=False,
+    ),
 }
 
 
