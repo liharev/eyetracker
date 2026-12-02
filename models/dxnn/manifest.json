@@ -1,0 +1,31 @@
+{
+  "compiler": "dx-com 2.5.0-rc.1",
+  "target": "DX-M1 (DX-RT ≥ 3.5, .dxnn v9)",
+  "precision": "INT8",
+  "models": {
+    "yunet_320x256.dxnn": {
+      "sha256": "13992a27bffc4434e9862441ffa8dc9f163b4926b14d70c258640a2410af2c90",
+      "source": "face_detection_yunet_2023mar.onnx",
+      "note": "YuNet, полный кадр (BGR, 0..255)",
+      "input": "uint8 NHWC 256×320×3"
+    },
+    "yunet_128x128.dxnn": {
+      "sha256": "ff7caf5ecce0574ba43816a425e7e21f09da1d3b315e26a41cf73bfed3807994",
+      "source": "face_detection_yunet_2023mar.onnx",
+      "note": "YuNet, окрестность лица (BGR, 0..255)",
+      "input": "uint8 NHWC 128×128×3"
+    },
+    "sface_112.dxnn": {
+      "sha256": "ff4d0846d2f30d0d0997f47340c5b9e3848648e88124a04adce679a290cf7f4d",
+      "source": "face_recognition_sface_2021dec.onnx",
+      "note": "SFace, выровненное лицо 112×112 (RGB, 0..255)",
+      "input": "uint8 NHWC 112×112×3"
+    },
+    "face_landmarks_256.dxnn": {
+      "sha256": "b82cd7bb5e6f8f94a23b11744e1e8c0ba15769b157aa258d2a3d1fc9e68a7f02",
+      "source": "face_landmarker.task",
+      "note": "478 точек лица, вырезка 256×256 (RGB, 0..255; деление на 255 в модели)",
+      "input": "uint8 NHWC 256×256×3"
+    }
+  }
+}
