@@ -5,6 +5,7 @@
 #   WITH_LITERT=0 ./install.sh — без LiteRT: модель точек лица выполняется через OpenCV
 #                                (чуть больше нагрузка в режиме контроля взгляда)
 #   WITH_NPU=0 ./install.sh    — не устанавливать поддержку NPU RK3588 (librknnrt.so и модели .rknn)
+#   WITH_DX=0 ./install.sh     — не устанавливать модели для ускорителя DEEPX DX-M1M (.dxnn)
 #
 set -euo pipefail
 
@@ -13,6 +14,7 @@ APP_HOME="${APP_HOME:-$HOME/.local/share/eyetracker}"
 VENV="$APP_HOME/venv"
 WITH_LITERT="${WITH_LITERT:-${WITH_MEDIAPIPE:-1}}"
 WITH_NPU="${WITH_NPU:-1}"
+WITH_DX="${WITH_DX:-1}"
 RKNNRT_VERSION="2.5.0"
 RKNNRT_URL="https://raw.githubusercontent.com/airockchip/rknn-toolkit2/v${RKNNRT_VERSION}/rknpu2/runtime/Linux/librknn_api/aarch64/librknnrt.so"
 RKNNRT_SHA256="4b6cc575bedf8952b13db4b1190fa3b3d2ac213f00be774ff6ccd19d651970c0"
@@ -77,6 +79,18 @@ PYEOF
             sudo usermod -aG "$grp" "$USER" && RELOGIN=1
         fi
     done
+fi
+
+# DEEPX DX-M1M: драйвер и DX-RT (libdxrt.so, служба dxrtd) ставятся отдельно — см. docs/INSTALL.md
+if [ "$WITH_DX" != "0" ] && [ "$(uname -m)" = "aarch64" ]; then
+    if [ -e /usr/local/lib/libdxrt.so ] || ldconfig -p 2>/dev/null | grep -q libdxrt.so; then
+        echo "==> DEEPX DX-M1M: модели .dxnn"
+        mkdir -p "$APP_HOME/models/dxnn"
+        cp "$SRC"/models/dxnn/*.dxnn "$SRC"/models/dxnn/manifest.json "$APP_HOME/models/dxnn/"
+        [ -e /dev/dxrt0 ] || echo "!! /dev/dxrt0 нет — проверьте драйвер DX-M1M (lsmod | grep dxrt)"
+    else
+        echo "==> DEEPX DX-M1M: DX-RT не установлен — пропускаю (программа использует NPU RK3588 / CPU)"
+    fi
 fi
 
 echo "==> Загрузка моделей"

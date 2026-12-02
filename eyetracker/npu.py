@@ -18,6 +18,7 @@ from typing import List, Sequence
 import numpy as np
 
 from . import paths
+from .accel import LATENCY
 from .i18n import tr
 
 log = logging.getLogger(__name__)
@@ -243,6 +244,7 @@ class RknnModel:
         m = STATS["models"].setdefault(self.path.name, [0, 0.0])
         m[0] += 1
         m[1] += dt
+        LATENCY.record(self.path.name, dt)
         try:
             return [b.copy() for b in self._out_bufs]
         finally:

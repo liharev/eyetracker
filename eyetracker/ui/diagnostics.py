@@ -4,6 +4,7 @@ from __future__ import annotations
 from collections import deque
 from typing import Deque, List
 
+from .. import accel
 from ..i18n import tr
 from ..qt import Qt, QtCore, QtGui, QtWidgets
 from ..sysmon import CoreInfo, SystemMonitor, level
@@ -189,13 +190,13 @@ class DiagnosticsTab(QtWidgets.QWidget):
         f.addRow("", self.cpu_info)
         v.addWidget(box)
 
-        box, f = _group(tr("Нейропроцессор (NPU)"))
+        box, f = _group(tr("Встроенный нейропроцессор (NPU RK3588)"))
         self.npu_state = QtWidgets.QLabel()
         self.npu_state.setWordWrap(True)
         self.npu_prog = Gauge()
         self.npu_hist = Sparkline()
         self.npu_sys = Gauge()
-        self.npu_sys_label = QtWidgets.QLabel(tr("Загрузка NPU (вся система):"))
+        self.npu_sys_label = QtWidgets.QLabel(tr("Загрузка NPU другими программами:"))
         self.npu_info = QtWidgets.QLabel()
         self.npu_info.setWordWrap(True)
         f.addRow(tr("Состояние:"), self.npu_state)
@@ -203,6 +204,24 @@ class DiagnosticsTab(QtWidgets.QWidget):
         f.addRow(tr("Программа, 2 мин:"), self.npu_hist)
         f.addRow(self.npu_sys_label, self.npu_sys)
         f.addRow("", self.npu_info)
+        v.addWidget(box)
+
+        box, f = _group(tr("Ускоритель DEEPX DX-M1M"))
+        self.dx_box = box
+        self.dx_state = QtWidgets.QLabel()
+        self.dx_state.setWordWrap(True)
+        self.dx_load, self.dx_temp, self.dx_prog = Gauge(), Gauge(), Gauge()
+        self.dx_hist = Sparkline()
+        self.dx_info = QtWidgets.QLabel()
+        self.dx_info.setWordWrap(True)
+        f.addRow(tr("Состояние:"), self.dx_state)
+        self.dx_rows = []
+        for label, w in ((tr("Загрузка ядер NPU:"), self.dx_load), (tr("Загрузка, 2 мин:"), self.dx_hist),
+                         (tr("Температура:"), self.dx_temp), (tr("Занятость программой:"), self.dx_prog),
+                         ("", self.dx_info)):
+            lab = QtWidgets.QLabel(label)
+            f.addRow(lab, w)
+            self.dx_rows.append((lab, w))
         v.addWidget(box)
 
         box, f = _group(tr("Оперативная память (RAM)"))
@@ -283,30 +302,38 @@ class DiagnosticsTab(QtWidgets.QWidget):
                                  threads=s.threads, nice=s.nice,
                                  cores=", ".join(allowed) if len(allowed) < len(s.cores) else tr("все")))
 
-        if eng.npu_active:
-            self.npu_state.setText(tr("используется — нейросети выполняются на NPU"))
+        backend = getattr(eng, "active_backend", accel.CPU)
+        if backend == accel.RK:
+            self.npu_state.setText(tr("используется — нейросети выполняются на встроенном NPU"))
+        elif backend == accel.DX and accel.RK in getattr(eng, "_sets", {}):
+            self.npu_state.setText(tr("в резерве — встроенный NPU загружен другими программами, нейросети "
+                                      "выполняются на DX-M1M"))
         elif s.npu_available:
-            self.npu_state.setText(tr("доступен, но не используется (в настройках выбран CPU или ошибка: {err})",
-                                      err=eng.npu_error or "—"))
+            self.npu_state.setText(tr("доступен, но не используется (в настройках выбран другой ускоритель "
+                                      "или ошибка: {err})", err=eng.npu_error or "—"))
         else:
-            self.npu_state.setText(tr("недоступен — нейросети выполняются на CPU ({why})",
-                                      why=s.npu_note or eng.npu_error or tr("нет NPU")))
+            self.npu_state.setText(tr("недоступен ({why})", why=s.npu_note or eng.npu_error or tr("нет NPU")))
         lvl = level("npu", s.npu_prog_pct)
         levels.append(lvl)
         self.npu_prog.set(s.npu_prog_pct, 100, f"{s.npu_prog_pct:.1f}%", lvl)
         self.npu_hist.add(s.npu_prog_pct, lvl)
         if s.npu_sys_load:
             avg = sum(s.npu_sys_load) / len(s.npu_sys_load)
-            self.npu_sys.set(avg, 100, " / ".join(f"{x}%" for x in s.npu_sys_load), level("npu", avg))
+            self.npu_sys.set(avg, 100, tr("вся система: {cores}", cores=" / ".join(f"{x}%" for x in s.npu_sys_load)),
+                             level("npu", avg))
+        elif st.rk_load is not None:
+            self.npu_sys.set(st.rk_load, 100, tr("≈{v:.0f}% (оценка по задержке вызовов)", v=st.rk_load),
+                             level("npu", st.rk_load))
         else:
-            self.npu_sys.set(0, 100, tr("недоступно без прав администратора"), 0)
+            self.npu_sys.set(0, 100, tr("нет данных (точная загрузка — только с правами администратора)"), 0)
         parts = []
         if s.npu_freq_mhz:
             parts.append(tr("частота NPU: {f} МГц", f=s.npu_freq_mhz))
         if s.npu_models:
-            parts.append(tr("время вызова: {items}",
-                            items="; ".join(f"{k.replace('.rknn', '')} {v:.1f} ms" for k, v in sorted(s.npu_models.items()))))
+            parts.append(tr("время вызова: {items}", items=_model_times(s.npu_models, ".rknn")))
         self.npu_info.setText(" · ".join(parts))
+
+        self._refresh_dx(s, eng, levels)
 
         lvl = level("rss_mb", s.rss_mb)
         levels.append(lvl)
@@ -360,6 +387,58 @@ class DiagnosticsTab(QtWidgets.QWidget):
         worst = max(levels) if levels else 0
         self.summary.setText(f"<b>{tr('Общее состояние')}:</b> "
                              f"<span style='color:{COLORS[worst]}; font-weight:bold'>● {level_name(worst)}</span>")
+
+
+    def _refresh_dx(self, s, eng, levels: List[int]) -> None:
+        backend = getattr(eng, "active_backend", accel.CPU)
+        dx = s.dx
+        if not s.dx_present:
+            self.dx_state.setText(tr("не обнаружен (плата DEEPX не установлена или драйвер dxrt_driver не загружен)"))
+        elif dx is None:
+            self.dx_state.setText(tr("недоступен ({why})", why=s.dx_note or eng.dx_error or "—"))
+        elif backend == accel.DX:
+            self.dx_state.setText(tr("используется — нейросети выполняются на DX-M1M"))
+        elif accel.DX in getattr(eng, "_sets", {}):
+            self.dx_state.setText(tr("в резерве — включится, если встроенный NPU загрузят другие программы"))
+        else:
+            self.dx_state.setText(tr("исправен, но не используется программой ({why})",
+                                     why=eng.dx_error or tr("так выбрано в настройках")))
+        for lab, w in self.dx_rows:
+            lab.setVisible(dx is not None)
+            w.setVisible(dx is not None)
+        if dx is None:
+            return
+        util = dx.util_avg
+        lvl = level("npu", util)
+        levels.append(lvl)
+        cores = " / ".join(f"{u:.0f}%" for u in dx.utilization) or "—"
+        self.dx_load.set(util, 100, cores if dx.monitoring else tr("{cores} (служба dxrtd не запущена)", cores=cores),
+                         lvl)
+        self.dx_hist.add(util, lvl)
+        if dx.temps:
+            t = dx.temp_max
+            lvl = level("dx_temp", t)
+            levels.append(lvl)
+            self.dx_temp.set(t, 100, " / ".join(f"{x} °C" for x in dx.temps), lvl)
+        lvl = level("npu", s.dx_prog_pct)
+        self.dx_prog.set(s.dx_prog_pct, 100, f"{s.dx_prog_pct:.1f}%", lvl)
+        parts = [f"{dx.variant} {dx.board}".strip(), tr("прошивка {fw}", fw=dx.firmware), f"PCIe {dx.pcie}"]
+        if dx.clocks:
+            parts.append(tr("частота ядер: {v} МГц", v=" / ".join(str(c) for c in dx.clocks)))
+        if dx.voltages:
+            volts = " / ".join(str(v) for v in dx.voltages)
+            parts.append(tr("напряжение: {v} мВ", v=volts) + (tr(" (ядра отключены в простое)")
+                                                               if not any(dx.voltages) else ""))
+        if dx.mem_total:
+            parts.append(tr("память: занято {used:.0f} МБ из {total:.2f} ГБ", used=dx.mem_used / 2 ** 20,
+                            total=dx.mem_total / 2 ** 30))
+        if s.dx_models:
+            parts.append(tr("время вызова: {items}", items=_model_times(s.dx_models, ".dxnn")))
+        self.dx_info.setText(" · ".join(p for p in parts if p))
+
+
+def _model_times(times: dict, ext: str) -> str:
+    return "; ".join(f"{k.replace(ext, '')} {v:.1f} ms" for k, v in sorted(times.items()))
 
 
 def _duration(sec: float) -> str:

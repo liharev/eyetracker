@@ -115,9 +115,14 @@ class SettingsDialog(QtWidgets.QDialog):
 
         box, f = _group(tr("Нагрузка на систему"))
         self.accel = QtWidgets.QComboBox()
-        for key, title in (("auto", tr("Автоматически (NPU, если доступен)")), ("npu", "NPU RK3588"),
+        for key, title in (("auto", tr("Автоматически (встроенный NPU, DX-M1M — в резерве)")),
+                           ("npu", tr("Только встроенный NPU RK3588")), ("dxm1m", tr("Только DEEPX DX-M1M")),
                            ("cpu", tr("Только процессор (CPU)"))):
             self.accel.addItem(title, key)
+        self.dx_offload = QtWidgets.QCheckBox(tr("Переносить работу на DX-M1M, когда встроенный NPU загружен"))
+        self.dx_offload_load = ispin(10, 95, " %")
+        self.accel.currentIndexChanged.connect(self._accel_changed)
+        self.dx_offload.toggled.connect(self._accel_changed)
         self.npu_core = QtWidgets.QComboBox()
         for key, title in (("auto", tr("Автоматически")), ("0", tr("Ядро 0")), ("1", tr("Ядро 1")),
                            ("2", tr("Ядро 2"))):
@@ -133,6 +138,8 @@ class SettingsDialog(QtWidgets.QDialog):
         self.gaze_fps = dspin(0.5, 30, 0.5, 1, tr(" раз/с"))
         self.use_mp = QtWidgets.QCheckBox(tr("Точная оценка взгляда по радужке (модель точек лица)"))
         f.addRow(tr("Нейросети выполнять на:"), self.accel)
+        f.addRow(self.dx_offload)
+        f.addRow(tr("Порог загрузки встроенного NPU:"), self.dx_offload_load)
         f.addRow(tr("Ядро NPU:"), self.npu_core)
         f.addRow(tr("Частота анализа (есть люди):"), self.fps)
         f.addRow(tr("Частота анализа (никого нет):"), self.idle_fps)
@@ -142,8 +149,11 @@ class SettingsDialog(QtWidgets.QDialog):
         f.addRow(tr("Полный просмотр кадра каждые:"), self.full_scan)
         f.addRow(tr("Оценка взгляда (без предупреждения):"), self.gaze_fps)
         f.addRow(self.use_mp)
-        f.addRow(hint(tr("NPU — нейропроцессор RK3588: поиск, распознавание лиц и оценка взгляда выполняются "
-                         "на нём, а не на процессоре. Если NPU недоступен, программа сама работает на CPU.")))
+        f.addRow(hint(tr("Поиск, распознавание лиц и оценка взгляда выполняются на нейроускорителе, а не на "
+                         "процессоре: на встроенном NPU RK3588 или на плате DEEPX DX-M1M. «Автоматически» — "
+                         "встроенный NPU; если другие программы загрузят его выше порога, работа перейдёт на "
+                         "DX-M1M и вернётся, когда NPU освободится (вдвое ниже порога). Если ускорителей нет, "
+                         "программа сама работает на CPU.")))
         f.addRow(hint(tr("«auto» — только энергоэффективные ядра (на RK3588: A55, cpu0-3), производительные "
                          "ядра A76 остаются другим программам. Пусто — без ограничения. Ядра и приоритет "
                          "применяются после перезапуска программы. Между полными просмотрами кадра лицо ищется "
@@ -536,6 +546,9 @@ class SettingsDialog(QtWidgets.QDialog):
         self.full_scan.setValue(p.full_scan_interval_s)
         self.accel.setCurrentIndex(max(0, self.accel.findData(p.accelerator)))
         self.npu_core.setCurrentIndex(max(0, self.npu_core.findData(str(p.npu_core))))
+        self.dx_offload.setChecked(p.dx_offload)
+        self.dx_offload_load.setValue(int(p.dx_offload_load))
+        self._accel_changed()
         self.gaze_fps.setValue(p.gaze_fps)
         self.rec_thr.setValue(p.recognition_threshold)
         self.det_thr.setValue(p.detect_threshold)
@@ -607,6 +620,14 @@ class SettingsDialog(QtWidgets.QDialog):
         self._reload_faces()
         self._update_t4()
 
+    def _accel_changed(self, *_):
+        """Перенос на DX-M1M и порог имеют смысл только в режиме «Автоматически»;
+        ядро NPU — только когда может использоваться встроенный NPU."""
+        acc = self.accel.currentData()
+        self.dx_offload.setEnabled(acc == "auto")
+        self.dx_offload_load.setEnabled(acc == "auto" and self.dx_offload.isChecked())
+        self.npu_core.setEnabled(acc in ("auto", "npu"))
+
     def _collect(self) -> Config:
         c = self.cfg.copy()
         c.general.language = self.language.currentData()
@@ -623,6 +644,8 @@ class SettingsDialog(QtWidgets.QDialog):
         p.full_scan_interval_s = self.full_scan.value()
         p.accelerator = self.accel.currentData()
         p.npu_core = self.npu_core.currentData()
+        p.dx_offload = self.dx_offload.isChecked()
+        p.dx_offload_load = self.dx_offload_load.value()
         p.gaze_fps = self.gaze_fps.value()
         p.recognition_threshold = self.rec_thr.value()
         p.detect_threshold = self.det_thr.value()

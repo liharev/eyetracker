@@ -104,7 +104,6 @@ EN = {
     # ------------------------------------------------------- движок, камера
     "Камера «{source}» недоступна": "Camera “{source}” is not available",
     "Нет кадров с камеры": "No frames from the camera",
-    "нет файлов моделей .rknn (их устанавливает install.sh)": "no .rknn model files (install.sh installs them)",
     "База авторизованных лиц пуста — правила 4, 5, 6 не работают":
         "The authorized faces database is empty — rules 4, 5, 6 are inactive",
     "Нет файлов моделей YuNet/SFace. Запустите: {cmd}": "YuNet/SFace model files are missing. Run: {cmd}",
@@ -272,7 +271,6 @@ EN = {
     "Запускать автоматически при входе в систему": "Start automatically at login",
     "Нагрузка на систему": "System load",
     "Нейросети выполнять на:": "Run neural networks on:",
-    "Автоматически (NPU, если доступен)": "Automatic (NPU if available)",
     "Только процессор (CPU)": "Processor only (CPU)",
     "Ядро NPU:": "NPU core:",
     "Ядро 0": "Core 0",
@@ -286,10 +284,6 @@ EN = {
     "Полный просмотр кадра каждые:": "Full-frame scan every:",
     "Оценка взгляда (без предупреждения):": "Gaze estimation (no warning):",
     "Точная оценка взгляда по радужке (модель точек лица)": "Precise iris-based gaze estimation (face landmark model)",
-    "NPU — нейропроцессор RK3588: поиск, распознавание лиц и оценка взгляда выполняются "
-    "на нём, а не на процессоре. Если NPU недоступен, программа сама работает на CPU.":
-        "NPU is the RK3588 neural processor: face detection, recognition and gaze estimation run on it "
-        "instead of the CPU. If the NPU is unavailable, the program automatically uses the CPU.",
     "«auto» — только энергоэффективные ядра (на RK3588: A55, cpu0-3), производительные "
     "ядра A76 остаются другим программам. Пусто — без ограничения. Ядра и приоритет "
     "применяются после перезапуска программы. Между полными просмотрами кадра лицо ищется "
@@ -485,9 +479,7 @@ EN = {
     "Вся система:": "Whole system:",
     "Программа, 2 мин:": "Program, 2 min:",
     "Ядра:": "Cores:",
-    "Нейропроцессор (NPU)": "Neural processor (NPU)",
     "Занятость NPU программой:": "NPU time used by the program:",
-    "Загрузка NPU (вся система):": "NPU load (whole system):",
     "Оперативная память (RAM)": "Memory (RAM)",
     "Подкачка (swap):": "Swap:",
     "Температура": "Temperature",
@@ -506,12 +498,7 @@ EN = {
     "Потоков: {threads}; приоритет (nice): {nice}; программе разрешены ядра: {cores}":
         "Threads: {threads}; priority (nice): {nice}; cores allowed for the program: {cores}",
     " (программе не разрешено)": " (not allowed for the program)",
-    "используется — нейросети выполняются на NPU": "in use — neural networks run on the NPU",
-    "доступен, но не используется (в настройках выбран CPU или ошибка: {err})":
-        "available but not used (CPU selected in the settings or error: {err})",
-    "недоступен — нейросети выполняются на CPU ({why})": "unavailable — neural networks run on the CPU ({why})",
     "нет NPU": "no NPU",
-    "недоступно без прав администратора": "unavailable without root privileges",
     "частота NPU: {f} МГц": "NPU frequency: {f} MHz",
     "время вызова: {items}": "call time: {items}",
     "{mb:.0f} МБ": "{mb:.0f} MB",
@@ -592,4 +579,61 @@ EN = {
     "не контролируется": "not monitored",
     "на исключённом мониторе {name}": "on the excluded monitor {name}",
     "на мониторе {name}": "on monitor {name}",
+    # ------------------------------------------------------------ DEEPX DX-M1M
+    'DEEPX DX-M1M: {why}{board}; модели .dxnn: {n} из 4': 'DEEPX DX-M1M: {why}{board}; .dxnn models: {n} of 4',
+    ' — запасной ускоритель, когда встроенный NPU загружен':
+        ' — standby accelerator for when the built-in NPU is busy',
+    'не найдена libdxrt.so (DX-RT 3.5 или новее)': 'libdxrt.so not found (DX-RT 3.5 or newer)',
+    'плата DEEPX не найдена (нет /dev/dxrt0 — драйвер dxrt_driver не загружен)':
+        'DEEPX board not found (no /dev/dxrt0 — the dxrt_driver driver is not loaded)',
+    'DX-RT не видит устройство (проверьте службу dxrt.service)':
+        'DX-RT does not see the device (check the dxrt.service service)',
+    '{name}: размер входа {got} байт, модель ожидает {need}':
+        '{name}: input size {got} bytes, the model expects {need}',
+    '{name}: нет результата': '{name}: no result',
+    'Встроенный NPU загружен другими программами (≈{load:.0f}%) — нейросети переведены на DX-M1M':
+        'The built-in NPU is busy with other programs (≈{load:.0f}%) — neural networks moved to the DX-M1M',
+    'Встроенный NPU освободился (≈{load:.0f}%) — нейросети возвращены на NPU RK3588':
+        'The built-in NPU is free again (≈{load:.0f}%) — neural networks moved back to the RK3588 NPU',
+    'нет файлов моделей .{ext} (их устанавливает install.sh)':
+        'no .{ext} model files (install.sh installs them)',
+    'Автоматически (встроенный NPU, DX-M1M — в резерве)': 'Automatic (built-in NPU, DX-M1M in reserve)',
+    'Только встроенный NPU RK3588': 'Built-in RK3588 NPU only',
+    'Только DEEPX DX-M1M': 'DEEPX DX-M1M only',
+    'Переносить работу на DX-M1M, когда встроенный NPU загружен':
+        'Move work to the DX-M1M when the built-in NPU is busy',
+    'Порог загрузки встроенного NPU:': 'Built-in NPU load threshold:',
+    'Встроенный нейропроцессор (NPU RK3588)': 'Built-in neural processor (RK3588 NPU)',
+    'Ускоритель DEEPX DX-M1M': 'DEEPX DX-M1M accelerator',
+    'Загрузка NPU другими программами:': 'NPU load by other programs:',
+    'прошивка {fw}': 'firmware {fw}',
+    'Загрузка ядер NPU:': 'NPU core load:',
+    'Загрузка, 2 мин:': 'Load, 2 min:',
+    'Температура:': 'Temperature:',
+    'Занятость программой:': 'Time used by the program:',
+    'используется — нейросети выполняются на встроенном NPU':
+        'in use — neural networks run on the built-in NPU',
+    'вся система: {cores}': 'whole system: {cores}',
+    'не обнаружен (плата DEEPX не установлена или драйвер dxrt_driver не загружен)':
+        'not detected (no DEEPX board installed or the dxrt_driver driver is not loaded)',
+    '{cores} (служба dxrtd не запущена)': '{cores} (the dxrtd service is not running)',
+    'частота ядер: {v} МГц': 'core clock: {v} MHz',
+    'память: занято {used:.0f} МБ из {total:.2f} ГБ': 'memory: {used:.0f} MB used of {total:.2f} GB',
+    'в резерве — встроенный NPU загружен другими программами, нейросети выполняются на DX-M1M':
+        'in reserve — the built-in NPU is busy with other programs, neural networks run on the DX-M1M',
+    '≈{v:.0f}% (оценка по задержке вызовов)': '≈{v:.0f}% (estimated from call latency)',
+    'нет данных (точная загрузка — только с правами администратора)':
+        'no data (the exact load requires root privileges)',
+    'недоступен ({why})': 'unavailable ({why})',
+    'напряжение: {v} мВ': 'voltage: {v} mV',
+    'доступен, но не используется (в настройках выбран другой ускоритель или ошибка: {err})':
+        'available but not used (another accelerator is selected in the settings, or error: {err})',
+    'используется — нейросети выполняются на DX-M1M': 'in use — neural networks run on the DX-M1M',
+    ' (ядра отключены в простое)': ' (cores are powered down when idle)',
+    'в резерве — включится, если встроенный NPU загрузят другие программы':
+        'in reserve — takes over if other programs load the built-in NPU',
+    'исправен, но не используется программой ({why})': 'working, but not used by the program ({why})',
+    'так выбрано в настройках': 'as selected in the settings',
+    'Поиск, распознавание лиц и оценка взгляда выполняются на нейроускорителе, а не на процессоре: на встроенном NPU RK3588 или на плате DEEPX DX-M1M. «Автоматически» — встроенный NPU; если другие программы загрузят его выше порога, работа перейдёт на DX-M1M и вернётся, когда NPU освободится (вдвое ниже порога). Если ускорителей нет, программа сама работает на CPU.':
+        'Face detection, recognition and gaze estimation run on a neural accelerator instead of the CPU: the built-in RK3588 NPU or the DEEPX DX-M1M board. “Automatic” — the built-in NPU; if other programs load it above the threshold, work moves to the DX-M1M and returns when the NPU is free again (below half the threshold). Without accelerators the program automatically uses the CPU.',
 }

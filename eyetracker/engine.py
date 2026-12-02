@@ -12,7 +12,7 @@ from typing import Callable, List, Optional, Tuple
 import cv2
 import numpy as np
 
-from . import i18n, models
+from . import accel, i18n, models
 from .camera import Camera
 from .config import Config
 from .events import Event, EventDispatcher
@@ -50,7 +50,10 @@ class EngineStatus:
     gaze_method: str = ""
     gaze_monitor: str = ""         # монитор, на который направлен взгляд («» — мимо всех)
     gaze_suspended: bool = False   # контроль взгляда приостановлен до калибровки мониторов
-    accelerator: str = ""
+    accelerator: str = ""         # где сейчас выполняются нейросети: NPU RK3588 / DX-M1M / CPU
+    offload: bool = False         # DX-M1M в резерве на случай загрузки встроенного NPU
+    rk_load: Optional[float] = None   # загрузка встроенного NPU другими программами, %
+    rk_load_source: str = ""      # system — по данным драйвера; latency — по задержке наших вызовов
     proc_ms: float = 0.0          # среднее время обработки кадра
     camera_fps: float = 0.0       # частота кадров камеры
 
@@ -67,6 +70,14 @@ class Engine:
         self.camera_factory = camera_factory
         self.npu_active = False
         self.npu_error = ""
+        self.dx_error = ""
+        self.active_backend = accel.CPU
+        self._sets = {}
+        self._gazes = {}
+        self._selector: Optional[accel.OffloadSelector] = None
+        self._offload_t = -1e9
+        self._probe_t = -1e9
+        self._rk_busy_prev = None
         self._last_grabs = 0
         self.started_at = time.time()
 
@@ -118,8 +129,7 @@ class Engine:
             self._thread.join(timeout=5)
         if self.camera:
             self.camera.stop()
-        if self.gaze:
-            self.gaze.close()
+        self._drop_gaze()
 
     def apply_config(self, cfg: Config) -> None:
         with self._cfg_lock:
@@ -177,68 +187,153 @@ class Engine:
         return eff
 
     def _init_models(self) -> bool:
+        """Наборы моделей для доступных ускорителей. Режим «auto»: основной — встроенный NPU,
+        DX-M1M — запасной (на него работа уходит, когда встроенный NPU загружен другими программами)."""
         p = self.cfg.processing
-        self.detector = self.embedder = None
-        self.npu_active = False
+        self._drop_gaze()
+        self._sets = {}
+        self.npu_error = self.dx_error = ""
+        self._selector = None
         if p.accelerator in ("auto", "npu"):
-            self._init_npu()
-        if self.detector is None or self.embedder is None:
-            need = ["yunet"] if self.detector is None else []
-            need += ["sface"] if self.embedder is None else []
-            paths = {k: models.ensure(k, self.allow_download) for k in need}
+            self._try_set(accel.RK)
+        if p.accelerator == "dxm1m" or (p.accelerator == "auto" and (p.dx_offload or accel.RK not in self._sets)):
+            self._try_set(accel.DX)
+        if p.accelerator == "dxm1m":
+            primary = accel.DX if accel.DX in self._sets else accel.CPU
+        else:
+            primary = accel.RK if accel.RK in self._sets else accel.DX if accel.DX in self._sets else accel.CPU
+        if primary == accel.CPU:
+            paths = {k: models.ensure(k, self.allow_download) for k in ("yunet", "sface")}
             if not all(paths.values()):
                 self._set_status(state="error", message=i18n.tr(
                     "Нет файлов моделей YuNet/SFace. Запустите: {cmd}", cmd="python3 -m eyetracker --download-models"))
                 return False
-            if self.detector is None:
-                self.detector = FaceDetector(paths["yunet"], p.detect_threshold, detect_width=p.detect_width)
-            if self.embedder is None:
-                self.embedder = FaceEmbedder(paths["sface"])
-        self.status.accelerator = "NPU" if self.npu_active else "CPU"
+            self._sets[accel.CPU] = (FaceDetector(paths["yunet"], p.detect_threshold, detect_width=p.detect_width),
+                                     FaceEmbedder(paths["sface"]))
+        if (p.accelerator == "auto" and p.dx_offload and accel.RK in self._sets and accel.DX in self._sets):
+            self._selector = accel.OffloadSelector(self._offload_settings(), start=accel.RK)
+            accel.LATENCY.reset()
+            log.info("DX-M1M в резерве: работа перейдёт на него при загрузке встроенного NPU от %d%%",
+                     p.dx_offload_load)
+        self.status.offload = self._selector is not None
+        self._use(primary)
         # Оценщик взгляда (модель точек лица) загружается лениво —
         # только когда контроль взгляда включён или открыта калибровка/просмотр.
         return True
 
-    def _init_npu(self) -> None:
-        """Перенос нейросетей на NPU RK3588; при любой ошибке — работа на CPU."""
-        from . import npu
+    def _offload_settings(self) -> "accel.OffloadSettings":
+        high = float(self.cfg.processing.dx_offload_load)
+        return accel.OffloadSettings(high=high, low=high / 2)
+
+    def _try_set(self, backend: str) -> None:
+        """Модели поиска и распознавания лиц на ускорителе; при ошибке — причина в npu_error/dx_error."""
         from .vision.detector import NpuFaceDetector
         from .vision.recognizer import NpuFaceEmbedder
 
         p = self.cfg.processing
-        ok, why = npu.availability()
-        files = {k: models.find_rknn(k) for k in ("yunet_320x256.rknn", "yunet_128x128.rknn", "sface_112.rknn")}
+        if backend == accel.RK:
+            from . import npu as mod
+            find, ext, title = models.find_rknn, "rknn", "NPU RK3588"
+        else:
+            from . import dxrt as mod
+            find, ext, title = models.find_dxnn, "dxnn", "DX-M1M"
+        ok, why = mod.availability()
+        files = {k: find(f"{k}.{ext}") for k in ("yunet_320x256", "yunet_128x128", "sface_112")}
         if ok and not all(files.values()):
-            ok, why = False, i18n.tr("нет файлов моделей .rknn (их устанавливает install.sh)")
-        if not ok:
+            ok, why = False, i18n.tr("нет файлов моделей .{ext} (их устанавливает install.sh)", ext=ext)
+        if ok:
+            try:
+                det = NpuFaceDetector(files["yunet_320x256"], files["yunet_128x128"], p.detect_threshold,
+                                      core=p.npu_core)
+                self._sets[backend] = (det, NpuFaceEmbedder(files["sface_112"], core=p.npu_core))
+                log.info("%s: модели поиска и распознавания лиц загружены", title)
+                return
+            except Exception as exc:  # noqa: BLE001
+                ok, why = False, str(exc)
+        if backend == accel.RK:
             self.npu_error = why
-            if p.accelerator == "npu":
-                log.warning("NPU не используется: %s — работа на CPU", why)
-            else:
-                log.info("NPU не используется: %s — работа на CPU", why)
-            return
-        try:
-            self.detector = NpuFaceDetector(files["yunet_320x256.rknn"], files["yunet_128x128.rknn"],
-                                            p.detect_threshold, core=p.npu_core)
-            self.embedder = NpuFaceEmbedder(files["sface_112.rknn"], core=p.npu_core)
-            self.npu_active = True
-            self.npu_error = ""
-            log.info("NPU: детекция и распознавание лиц выполняются на NPU RK3588")
-        except Exception as exc:  # noqa: BLE001
-            self.detector = self.embedder = None
-            self.npu_error = str(exc)
-            log.warning("NPU не запустился (%s) — работа на CPU", exc)
+        else:
+            self.dx_error = why
+        wanted = {accel.RK: "npu", accel.DX: "dxm1m"}[backend] == p.accelerator
+        log.log(logging.WARNING if wanted else logging.INFO, "%s не используется: %s", title, why)
+
+    def _use(self, backend: str) -> None:
+        """Переключение на набор моделей ускорителя (модели уже загружены — мгновенно)."""
+        self.detector, self.embedder = self._sets[backend]
+        self.detector.detect_width = self.cfg.processing.detect_width
+        self.active_backend = backend
+        self.npu_active = backend != accel.CPU
+        self.gaze = self._gazes.get(backend)
+        self.status.accelerator = accel.NAMES[backend]
+        self.status.gaze_method = self.gaze.method if self.gaze else ""
+        log.info("Нейросети выполняются на: %s", accel.NAMES[backend])
+
+    def _drop_gaze(self) -> None:
+        for g in getattr(self, "_gazes", {}).values():
+            g.close()
+        self._gazes = {}
+        self.gaze = None
 
     def _init_gaze(self) -> None:
         p = self.cfg.processing
-        if self.gaze:
-            self.gaze.close()
-            self.gaze = None
+        backend = getattr(self, "active_backend", accel.CPU)
+        old = self._gazes.pop(backend, None)
+        if old:
+            old.close()
         lm = models.ensure("face_landmarker", self.allow_download) if p.precise_gaze else None
-        rknn = models.find_rknn("face_landmarks_256.rknn") if self.npu_active else None
-        backend = "npu" if rknn else p.gaze_backend
-        self.gaze = GazeEstimator(lm, p.precise_gaze, self.cfg.gaze.eye_gain, backend, rknn, p.npu_core)
+        npu_model = None
+        if backend == accel.RK:
+            npu_model = models.find_rknn("face_landmarks_256.rknn")
+        elif backend == accel.DX:
+            npu_model = models.find_dxnn("face_landmarks_256.dxnn")
+        self.gaze = GazeEstimator(lm, p.precise_gaze, self.cfg.gaze.eye_gain,
+                                  "npu" if npu_model else p.gaze_backend, npu_model, p.npu_core)
+        self._gazes[backend] = self.gaze
         self.status.gaze_method = self.gaze.method
+
+    # ------------------------------------------------------- offload to DX-M1M
+    PROBE_S = 5.0        # как часто проверять встроенный NPU, пока работа идёт на DX-M1M
+
+    def _rk_load(self, now: float) -> Tuple[Optional[float], str]:
+        """Загрузка встроенного NPU другими программами, % и источник («system» / «latency»)."""
+        from . import npu
+
+        sysload = accel.rknpu_debugfs_load()
+        busy = npu.STATS["busy_s"]
+        prev, self._rk_busy_prev = self._rk_busy_prev, (now, busy)
+        if sysload is not None:
+            own = 0.0
+            if prev and now > prev[0]:
+                own = 100.0 * (busy - prev[1]) / (now - prev[0]) / max(1, len(sysload[1]))
+            return max(0.0, sysload[0] - own), "system"
+        return accel.LATENCY.load(now), "latency"
+
+    def _update_offload(self, now: float) -> None:
+        sel = self._selector
+        if sel is None or now - self._offload_t < 1.0:
+            return
+        self._offload_t = now
+        if self.active_backend == accel.DX and now - self._probe_t >= self.PROBE_S:
+            self._probe_t = now
+            try:
+                self._sets[accel.RK][0].probe()
+            except Exception as exc:  # noqa: BLE001
+                log.debug("Пробная задача на NPU RK3588: %s", exc)
+        load, source = self._rk_load(now)
+        self.status.rk_load, self.status.rk_load_source = load, source
+        new = sel.update(now, load)
+        if new is None or new == self.active_backend:
+            return
+        self._use(new)
+        if new == accel.DX:
+            msg = i18n.tr("Встроенный NPU загружен другими программами (≈{load:.0f}%) — нейросети переведены "
+                          "на DX-M1M", load=load)
+        else:
+            msg = i18n.tr("Встроенный NPU освободился (≈{load:.0f}%) — нейросети возвращены на NPU RK3588",
+                          load=load)
+        log.info(msg)
+        self.publish_system("accelerator_switch", msg, {"accelerator": accel.NAMES[new], "rk_load": round(load, 1),
+                                                         "source": source})
 
     def _apply_pending_config(self) -> None:
         with self._cfg_lock:
@@ -252,28 +347,25 @@ class Engine:
             return
         old = self.cfg
         self.cfg = new
-        if (new.processing.accelerator, new.processing.npu_core) != (old.processing.accelerator,
-                                                                     old.processing.npu_core):
-            if self.gaze:
-                self.gaze.close()
-                self.gaze = None
+        acc = lambda c: (c.processing.accelerator, c.processing.npu_core, c.processing.dx_offload)  # noqa: E731
+        if acc(new) != acc(old):
             self._init_models()
             self.tracker.reset_identities()
+        elif self._selector is not None and new.processing.dx_offload_load != old.processing.dx_offload_load:
+            self._selector.s = self._offload_settings()
         if new.camera != old.camera and self.camera:
             self.camera.stop()
             self.camera = self.camera_factory(new.camera)
             self.camera.start()
             self.tracker.clear()
-        if self.detector and new.processing.detect_threshold != old.processing.detect_threshold:
-            self.detector.set_threshold(new.processing.detect_threshold)
-        if self.detector:
-            self.detector.detect_width = new.processing.detect_width
+        for det, _ in self._sets.values():
+            det.detect_width = new.processing.detect_width
+            det.set_threshold(new.processing.detect_threshold)
         if self.gaze and (new.processing.precise_gaze != old.processing.precise_gaze
                           or new.processing.gaze_backend != old.processing.gaze_backend or not new.gaze.enabled):
-            self.gaze.close()
-            self.gaze = None
-        if self.gaze:
-            self.gaze.eye_gain = new.gaze.eye_gain
+            self._drop_gaze()
+        for g in self._gazes.values():
+            g.eye_gain = new.gaze.eye_gain
         if new.processing.recognition_threshold != old.processing.recognition_threshold:
             self.tracker.reset_identities()
         self.locker.configure(new.lock.method, new.lock.custom_command)
@@ -331,6 +423,7 @@ class Engine:
                     log.info("Контроль приостановлен")
             t_proc = time.perf_counter()
             self._process_frame(frame, now, paused)
+            self._update_offload(now)
             dt_ms = (time.perf_counter() - t_proc) * 1000
             self.status.proc_ms = dt_ms if self.status.proc_ms == 0 else 0.8 * self.status.proc_ms + 0.2 * dt_ms
 

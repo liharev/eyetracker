@@ -474,6 +474,27 @@ gst-launch-1.0 v4l2src device=/dev/video11 ! video/x-raw,format=NV12,width=640,h
 ~/.local/share/eyetracker/venv/bin/python ~/eyetracker/scripts/npu_check.py
 ```
 
+### DEEPX DX-M1M не используется
+
+`~/.local/bin/eyetracker --check` — строка «DEEPX DX-M1M» объясняет причину:
+
+* «плата DEEPX не найдена» — не загружен драйвер (`lsmod | grep dxrt`, должно быть `dxrt_driver`
+  и `dx_dma`; устройство `/dev/dxrt0`). Драйвер собирается из репозитория
+  `DEEPX-AI/dx_rt_npu_linux_driver`: `./build.sh && sudo ./build.sh -c install --reload`;
+* «не найдена libdxrt.so» — не установлен DX-RT 3.5+ (`DEEPX-AI/dx_rt`:
+  `./build.sh --arch aarch64 --install /usr/local`);
+* «DX-RT не видит устройство» — проверьте службу: `systemctl status dxrt.service`, `dxcli --status`;
+* «модели .dxnn: 0 из 4» — повторите `./install.sh` (он копирует модели, если DX-RT установлен).
+
+Проверка точности и скорости моделей на плате:
+
+```bash
+~/.local/share/eyetracker/venv/bin/python ~/eyetracker/scripts/dx_check.py
+```
+
+В режиме «Автоматически» DX-M1M включается, только когда встроенный NPU загружен другими
+программами; до этого на вкладке «Диагностика» он отмечен как «в резерве».
+
 ### Не устанавливается LiteRT
 
 Установите без него — модель точек лица будет выполняться через OpenCV (точность та же,

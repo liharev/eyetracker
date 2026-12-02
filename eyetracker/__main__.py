@@ -84,6 +84,13 @@ def cmd_check() -> int:
             if models.find_rknn(n)]
     print(tr("NPU RK3588: {why}; модели .rknn: {n} из 4", why=why, n=len(rknn))
           + (tr(" — нейросети будут выполняться на NPU") if ok and len(rknn) == 4 else ""))
+    from . import dxrt
+    ok, why = dxrt.availability()
+    dxnn = [n for n in DXNN_FILES if models.find_dxnn(n)]
+    st = dxrt.read_status() if ok else None
+    board = f" ({st.variant}, FW {st.firmware}, PCIe {st.pcie}, {st.temp_max} °C)" if st else ""
+    print(tr("DEEPX DX-M1M: {why}{board}; модели .dxnn: {n} из 4", why=why, board=board, n=len(dxnn))
+          + (tr(" — запасной ускоритель, когда встроенный NPU загружен") if ok and len(dxnn) == 4 else ""))
     print(tr("Камеры:"), ", ".join(sorted(glob.glob("/dev/video*"))) or tr("не найдены"))
     print(tr("Команды блокировки:"), "; ".join(" ".join(c) for c in candidate_commands()) or tr("не найдены"))
     print(tr("Состояние блокировки определяется:"), yes if ScreenLocker().is_locked() is not None else no)
@@ -92,6 +99,9 @@ def cmd_check() -> int:
     print(tr("Энергоэффективные ядра:"), efficiency_cores() or tr("система однородная"))
     print(tr("Сеанс:"), os.environ.get("XDG_SESSION_TYPE", "?"), os.environ.get("XDG_CURRENT_DESKTOP", "?"))
     return 0
+
+
+DXNN_FILES = ("yunet_320x256.dxnn", "yunet_128x128.dxnn", "sface_112.dxnn", "face_landmarks_256.dxnn")
 
 
 def cmd_install_icons() -> int:

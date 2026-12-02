@@ -66,12 +66,14 @@ class FaceEmbedder:
 
 
 class NpuFaceEmbedder:
-    """SFace на NPU RK3588; выравнивание лица — на CPU (align_face), без загрузки ONNX-модели."""
+    """SFace на нейроускорителе (NPU RK3588 — .rknn, DX-M1M — .dxnn); выравнивание лица — на CPU
+    (align_face), без загрузки ONNX-модели."""
 
     def __init__(self, model_path: Path, core: str = "auto"):
-        from ..npu import RknnModel
+        from ..accel import backend_of, open_model
 
-        self._model = RknnModel(model_path, core)
+        self.backend = backend_of(model_path)
+        self._model = open_model(model_path, core)
 
     def align(self, frame: np.ndarray, face_row: np.ndarray) -> np.ndarray:
         return align_face(frame, face_row)

@@ -164,12 +164,13 @@ class _OpenCV:
 
 
 class _Npu:
-    name = "npu"
+    """Встроенный NPU RK3588 (.rknn) или DX-M1M (.dxnn)."""
 
     def __init__(self, rknn_path: Path, core: str = "auto"):
-        from ..npu import RknnModel
+        from ..accel import DX, backend_of, open_model
 
-        self._model = RknnModel(rknn_path, core)
+        self.name = "dx-m1m" if backend_of(rknn_path) == DX else "npu"
+        self._model = open_model(rknn_path, core)
 
     def run(self, rgb: np.ndarray) -> Tuple[np.ndarray, float]:
         outs = self._model.run([rgb])  # нормализация 0..255 → 0..1 встроена в модель

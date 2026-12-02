@@ -9,7 +9,7 @@ import cv2
 import numpy as np
 import pytest
 
-from eyetracker import models, npu
+from eyetracker import accel, dxrt, models, npu
 from eyetracker.vision.yunet_decode import OUTPUT_NAMES, decode, letterbox
 
 DATA = Path(__file__).parent / "data"
@@ -67,7 +67,7 @@ class EmulatedRknn:
         img = images[0]
         assert img.dtype == np.uint8 and img.ndim == 3
         if self.name.startswith("yunet"):
-            if self.name == "yunet_320x256.rknn":
+            if Path(self.name).stem == "yunet_320x256":
                 assert img.shape == (256, 320, 3)
             else:
                 assert img.shape == (128, 128, 3)
@@ -91,6 +91,25 @@ class EmulatedRknn:
 def emulated(monkeypatch):
     monkeypatch.setattr(npu, "RknnModel", EmulatedRknn)
     monkeypatch.setattr(npu, "availability", lambda: (True, "эмуляция"))
+
+
+class EmulatedDx(EmulatedRknn):
+    """Подмена dxrt.DxModel (вход uint8 NHWC, как у DX-RT)."""
+
+    def __init__(self, path, device_id=0):
+        assert Path(path).suffix == ".dxnn"
+        super().__init__(path)
+
+
+@pytest.fixture
+def emulated_dx(monkeypatch, tmp_path):
+    monkeypatch.setattr(dxrt, "DxModel", EmulatedDx)
+    monkeypatch.setattr(dxrt, "availability", lambda: (True, "эмуляция"))
+    fake = tmp_path / "dxnn"
+    fake.mkdir()
+    for n in ("yunet_320x256", "yunet_128x128", "sface_112", "face_landmarks_256"):
+        (fake / f"{n}.dxnn").write_bytes(b"x")
+    monkeypatch.setattr(models, "find_dxnn", lambda name: fake / name)
 
 
 def frames():
@@ -171,9 +190,139 @@ def test_engine_uses_npu_and_falls_back(emulated, monkeypatch, tmp_path):
         finally:
             eng.stop()
 
-    assert run("auto") == ("NPU", ("Лена",), "радужка/npu")
+    assert run("auto") == ("NPU RK3588", ("Лена",), "радужка/npu")
     assert run("cpu")[0] == "CPU"
     # NPU недоступен → автоматически CPU, программа работает
     monkeypatch.setattr(npu, "availability", lambda: (False, "нет устройства"))
     acc, who, method = run("npu")
     assert acc == "CPU" and who == ("Лена",) and "npu" not in method
+
+
+@need_models
+def test_engine_offloads_to_dx_when_rk_npu_busy(emulated, emulated_dx, monkeypatch, tmp_path):
+    """Встроенный NPU загружен другими программами → работа на DX-M1M; освободился → обратно."""
+    from eyetracker.config import Config
+    from eyetracker.devtools import FakeCamera, FakeLocker
+    from eyetracker.engine import Engine
+    from eyetracker.events import EventDispatcher, EventStore
+    from eyetracker.vision.recognizer import FaceDatabase
+
+    load = {"v": 5.0}
+    monkeypatch.setattr(accel, "rknpu_debugfs_load", lambda: (load["v"], [load["v"]] * 3))
+    monkeypatch.setattr(Engine, "_offload_settings",
+                        lambda self: accel.OffloadSettings(high=60, low=30, up_s=0.5, down_s=0.5))
+    cfg = Config()
+    cfg.processing.fps = cfg.processing.idle_fps = 20
+    cfg.processing.cpu_cores = ""
+    cfg.gaze.enabled = True
+    db = FaceDatabase(tmp_path / "faces")
+    store = EventStore(tmp_path / "e.db")
+    cams = []
+    eng = Engine(cfg, db, EventDispatcher(cfg, store, None), locker=FakeLocker(), allow_download=False,
+                 camera_factory=lambda c: cams.append(FakeCamera(c)) or cams[-1])
+    eng.start()
+
+    def wait(pred, timeout=15):
+        t0 = time.time()
+        while time.time() - t0 < timeout and not pred():
+            time.sleep(0.05)
+        return pred()
+
+    try:
+        assert wait(lambda: cams)
+        img = frames()[0]
+        cams[0].frame = img
+        emb = eng.submit(lambda e: e.embedder.embed(img, e.detector.detect(img)[0])).result(20)
+        db.add_person("Лена", np.vstack([emb, emb]))
+        assert wait(lambda: eng.status.authorized and eng.status.gaze_method == "радужка/npu")
+        assert eng.status.accelerator == "NPU RK3588" and eng.status.offload
+        load["v"] = 90.0
+        assert wait(lambda: eng.status.accelerator == "DX-M1M")
+        assert wait(lambda: eng.status.gaze_method == "радужка/dx-m1m")
+        assert eng.status.authorized == ("Лена",)            # распознавание продолжается на DX-M1M
+        load["v"] = 5.0
+        assert wait(lambda: eng.status.accelerator == "NPU RK3588")
+        assert eng.status.gaze_method == "радужка/npu"         # модель для NPU уже загружена — не перезапускается
+    finally:
+        eng.stop()
+    msgs = [e.message for e in store.query(limit=20) if e.type == "accelerator_switch"]
+    assert len(msgs) == 2 and "DX-M1M" in msgs[-1]
+
+
+@need_models
+def test_engine_dx_only_and_fallback(emulated, emulated_dx, monkeypatch, tmp_path):
+    from eyetracker.config import Config
+    from eyetracker.engine import Engine
+    from eyetracker.events import EventDispatcher, EventStore
+    from eyetracker.vision.recognizer import FaceDatabase
+
+    def init(acc, offload=True):
+        cfg = Config()
+        cfg.processing.accelerator = acc
+        cfg.processing.dx_offload = offload
+        eng = Engine(cfg, FaceDatabase(tmp_path / acc), EventDispatcher(cfg, EventStore(tmp_path / "e.db"), None),
+                     allow_download=False)
+        assert eng._init_models()
+        return eng
+
+    e = init("dxm1m")
+    assert e.status.accelerator == "DX-M1M" and not e.status.offload
+    assert set(e._sets) == {accel.DX}
+    e = init("auto", offload=False)
+    assert e.status.accelerator == "NPU RK3588" and set(e._sets) == {accel.RK}
+    monkeypatch.setattr(npu, "availability", lambda: (False, "нет устройства"))
+    e = init("auto")                       # встроенного NPU нет → DX-M1M основной
+    assert e.status.accelerator == "DX-M1M" and not e.status.offload
+    monkeypatch.setattr(dxrt, "availability", lambda: (False, "нет платы"))
+    e = init("dxm1m")
+    assert e.status.accelerator == "CPU" and e.dx_error == "нет платы"
+
+
+def test_offload_selector_hysteresis():
+    sel = accel.OffloadSelector(accel.OffloadSettings(high=60, low=30, up_s=3, down_s=10))
+    assert sel.update(0, 90) is None and sel.update(2, 90) is None
+    assert sel.update(2.5, 40) is None                     # кратковременный пик — не переключаемся
+    assert sel.update(3, 70) is None and sel.update(6.1, 70) == accel.DX
+    assert sel.update(7, 45) is None                       # между порогами — остаёмся на DX-M1M
+    assert sel.update(8, 20) is None and sel.update(12, None) is None   # нет данных — отсчёт сначала
+    assert sel.update(13, 20) is None and sel.update(23.5, 20) == accel.RK
+    assert sel.current == accel.RK
+
+
+def test_latency_load_estimate():
+    lat = accel.LatencyLoad()
+    for i in range(20):
+        lat.record("m", 0.004, now=i * 0.2)
+    assert lat.load(now=4.0) == pytest.approx(0.0, abs=1)
+    for i in range(20):                                    # NPU занят чужими задачами — вызовы ждут в очереди
+        lat.record("m", 0.012, now=4 + i * 0.2)
+    assert lat.load(now=8.0) == pytest.approx(66.7, abs=3)  # ρ = 1 − 4/12
+    assert lat.load(now=30.0) is None                      # данные устарели
+    assert accel.LatencyLoad().load() is None
+
+
+def test_dxrt_struct_layout_matches_c_api():
+    # dxrt_c_api.h (DX-RT 3.5): static_assert(sizeof(dxrt_options_t) == 44); LP64
+    assert ctypes.sizeof(dxrt._Options) == 44
+    assert ctypes.sizeof(dxrt._TensorInfo) == 344
+    assert dxrt._TensorInfo.shape.offset == 272 and dxrt._TensorInfo.size_in_bytes.offset == 336
+    assert ctypes.sizeof(dxrt._Slice) == 384 and dxrt._Slice.info.offset == 24
+
+
+def test_dxrt_unpad_aligned_nhwc():
+    info = dxrt._TensorInfo()
+    info.ndim = 3
+    info.shape[0], info.shape[1], info.shape[2] = 1, 4, 10
+    padded = np.zeros((4, 64), np.float32)
+    padded[:, :10] = np.arange(40, dtype=np.float32).reshape(4, 10)
+    out = dxrt._unpad(padded.ravel(), info, padded.nbytes)
+    assert out.shape == (1, 4, 10) and out[0, 3, 9] == 39
+    exact = np.arange(40, dtype=np.float32)
+    assert dxrt._unpad(exact, info, exact.nbytes).shape == (1, 4, 10)
+
+
+def test_dx_status_without_board(monkeypatch):
+    monkeypatch.setattr(dxrt, "device_present", lambda: False)
+    assert dxrt.read_status() is None
+    ok, why = dxrt.availability()
+    assert not ok and "/dev/dxrt0" in why

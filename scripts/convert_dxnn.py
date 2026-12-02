@@ -1,0 +1,361 @@
+#!/usr/bin/env python3
+"""Компиляция моделей CAMAI для ускорителя DEEPX DX-M1M (формат .dxnn, INT8).
+
+Компилятор DX-COM работает только на ПК с Linux x86_64 (Python 3.8–3.14):
+
+    python3 -m venv dxcom-venv && dxcom-venv/bin/pip install "dx-com==2.5.0"
+    # модель точек лица хранится в TFLite — для перевода в ONNX нужен tf2onnx (отдельное окружение):
+    python3 -m venv tf-venv && tf-venv/bin/pip install tensorflow-cpu tf2onnx
+    dxcom-venv/bin/python scripts/convert_dxnn.py --models ~/.local/share/eyetracker/models \\
+        --photos ПАПКА_С_ФОТО_ЛИЦ --tf-python tf-venv/bin/python --out models/dxnn
+
+DX-COM 2.5 создаёт .dxnn версии 9 — их загружает DX-RT 3.5 и новее.
+
+DX-M1M считает в INT8, поэтому компилятору нужен калибровочный набор: --photos — папка с
+фотографиями лиц (50–100 разных людей, освещение, ракурсы). Из каждого фото скрипт готовит
+входы ровно того вида, что подаёт программа (кадр 320×256, окрестность 128×128, выровненное
+лицо 112×112, вырезка 256×256), с небольшими искажениями (масштаб, сдвиг, поворот, яркость).
+Все модели принимают uint8 0..255 в NHWC — нормализация встроена в граф.
+Точность проверяется на плате: python3 scripts/dx_check.py.
+"""
+from __future__ import annotations
+
+import argparse
+import hashlib
+import json
+import math
+import random
+import shutil
+import subprocess
+import sys
+import zipfile
+from pathlib import Path
+
+import cv2
+import numpy as np
+
+ROOT = Path(__file__).resolve().parent.parent
+sys.path.insert(0, str(ROOT))
+
+from eyetracker.vision import landmarks as lm_mod  # noqa: E402
+from eyetracker.vision.detector import ROI_EXPAND  # noqa: E402
+from eyetracker.vision.recognizer import align_face  # noqa: E402
+from eyetracker.vision.yunet_decode import letterbox  # noqa: E402
+
+SPECS = {
+    "yunet_320x256.dxnn": dict(src="face_detection_yunet_2023mar.onnx", size=(320, 256),
+                               note="YuNet, полный кадр (BGR, 0..255)"),
+    "yunet_128x128.dxnn": dict(src="face_detection_yunet_2023mar.onnx", size=(128, 128),
+                               note="YuNet, окрестность лица (BGR, 0..255)"),
+    "sface_112.dxnn": dict(src="face_recognition_sface_2021dec.onnx", size=(112, 112),
+                           note="SFace, выровненное лицо 112×112 (RGB, 0..255)"),
+    "face_landmarks_256.dxnn": dict(src="face_landmarker.task", size=(256, 256),
+                                    note="478 точек лица, вырезка 256×256 (RGB, 0..255; деление на 255 в модели)"),
+}
+
+
+def sha256(path: Path) -> str:
+    return hashlib.sha256(path.read_bytes()).hexdigest()
+
+
+# ------------------------------------------------------------------ ONNX
+def _fixed_input(model, name: str, shape) -> None:
+    import onnx
+
+    inits = {i.name for i in model.graph.initializer}
+    keep = [i for i in model.graph.input if i.name not in inits]   # старый формат: веса числятся входами
+    del model.graph.input[:]
+    model.graph.input.extend(keep)
+    for inp in model.graph.input:
+        if inp.name == name:
+            dims = inp.type.tensor_type.shape.dim
+            for d, v in zip(dims, shape):
+                d.Clear()
+                d.dim_value = int(v)
+    _free_outputs(model)
+    onnx.checker.check_model(model)
+
+
+def _free_outputs(model) -> None:
+    """Размеры выходов зависят от размера входа — их выведет shape inference."""
+    for out in model.graph.output:
+        for k, d in enumerate(out.type.tensor_type.shape.dim):
+            d.Clear()
+            d.dim_param = f"{out.name}_{k}"
+    del model.graph.value_info[:]
+
+
+def prepare_yunet(src: Path, dst: Path, w: int, h: int) -> str:
+    import onnx
+
+    m = onnx.load(str(src))
+    _fixed_input(m, "input", [1, 3, h, w])
+    m = onnx.shape_inference.infer_shapes(m)
+    onnx.save(m, str(dst))
+    return "input"
+
+
+def prepare_sface(src: Path, dst: Path) -> str:
+    """Хвост SFace «Dropout → Flatten → Gemm(50176→128) → BatchNorm» компилятор DX-COM 2.5 не
+    разбирает (ошибка разбиения MatMul). Математически это свёртка 7×7 по карте 1024×7×7 —
+    заменяем на Conv с вложенной BatchNorm и Flatten в конце (результат тот же)."""
+    import onnx
+    from onnx import helper, numpy_helper
+
+    m = onnx.load(str(src))
+    _fixed_input(m, "data", [1, 3, 112, 112])
+    g = m.graph
+    init = {i.name: i for i in g.initializer}
+    arr = lambda n: numpy_helper.to_array(init[n]).astype(np.float64)  # noqa: E731
+    nodes = {n.name: n for n in g.node}
+    drop, flat, gemm, bn = nodes["dropout5"], nodes["flatten_254"], nodes["pre_fc1"], nodes["fc1"]
+    w = arr(gemm.input[1])                     # 128 × 50176 (transB=1)
+    b = arr(gemm.input[2])
+    gamma, beta, mean, var = (arr(x) for x in bn.input[1:5])
+    eps = next(a.f for a in bn.attribute if a.name == "epsilon")
+    k = gamma / np.sqrt(var + eps)
+    w_conv = (w * k[:, None]).reshape(128, 1024, 7, 7).astype(np.float32)
+    b_conv = ((b - mean) * k + beta).astype(np.float32)
+    out_name = bn.output[0]
+    for n in (drop, flat, gemm, bn):
+        g.node.remove(n)
+    g.initializer.extend([numpy_helper.from_array(w_conv, "fc1_conv_w"), numpy_helper.from_array(b_conv, "fc1_conv_b")])
+    g.node.extend([
+        helper.make_node("Conv", [drop.input[0], "fc1_conv_w", "fc1_conv_b"], ["fc1_conv"], name="fc1_conv",
+                         kernel_shape=[7, 7], pads=[0, 0, 0, 0], strides=[1, 1]),
+        helper.make_node("Flatten", ["fc1_conv"], [out_name], name="fc1_flatten", axis=1),
+    ])
+    used = {x for n in g.node for x in n.input}
+    for i in [i for i in g.initializer if i.name not in used]:
+        g.initializer.remove(i)
+    _free_outputs(m)
+    m = onnx.shape_inference.infer_shapes(m)
+    onnx.checker.check_model(m)
+    onnx.save(m, str(dst))
+    return "data"
+
+
+def prepare_landmarks(task: Path, dst: Path, tf_python: str, tmp: Path) -> str:
+    """TFLite → ONNX (tf2onnx), затем вход NCHW 0..255: Transpose → Mul(1/255) → исходный вход NHWC 0..1."""
+    import onnx
+    from onnx import TensorProto, helper, numpy_helper
+
+    tfl = tmp / "face_landmarks_detector.tflite"
+    with zipfile.ZipFile(task) as z:
+        tfl.write_bytes(z.read("face_landmarks_detector.tflite"))
+    raw = tmp / "face_landmarks_raw.onnx"
+    subprocess.run([tf_python, "-I", "-m", "tf2onnx.convert", "--tflite", str(tfl), "--output", str(raw),
+                    "--opset", "17"], check=True)
+    m = onnx.load(str(raw))
+    old = m.graph.input[0].name
+    new = "image"
+    for node in m.graph.node:
+        for k, x in enumerate(node.input):
+            if x == old:
+                node.input[k] = "image_nhwc01"
+    m.graph.initializer.append(numpy_helper.from_array(np.array(1.0 / 255.0, np.float32), "inv255"))
+    m.graph.node.insert(0, helper.make_node("Mul", ["image_nhwc", "inv255"], ["image_nhwc01"], name="scale_255"))
+    m.graph.node.insert(0, helper.make_node("Transpose", [new], ["image_nhwc"], perm=[0, 2, 3, 1],
+                                            name="to_nhwc"))
+    del m.graph.input[:]
+    m.graph.input.append(helper.make_tensor_value_info(new, TensorProto.FLOAT, [1, 3, 256, 256]))
+    _free_outputs(m)
+    m = onnx.shape_inference.infer_shapes(m)
+    onnx.checker.check_model(m)
+    onnx.save(m, str(dst))
+    return new
+
+
+# ------------------------------------------------------------- calibration
+def _photos(folder: Path):
+    files = sorted(p for p in folder.rglob("*") if p.suffix.lower() in (".jpg", ".jpeg", ".png", ".bmp"))
+    for p in files:
+        img = cv2.imread(str(p))
+        if img is not None and min(img.shape[:2]) >= 64:
+            yield p, img
+
+
+def _jitter(img: np.ndarray, rnd: random.Random) -> np.ndarray:
+    """Яркость/контраст/шум/отражение — как разные условия съёмки."""
+    a = rnd.uniform(0.6, 1.35)
+    b = rnd.uniform(-35, 35)
+    out = cv2.convertScaleAbs(img, alpha=a, beta=b)
+    if rnd.random() < 0.5:
+        out = cv2.flip(out, 1)
+    if rnd.random() < 0.3:
+        noise = np.random.default_rng(rnd.randrange(1 << 30)).normal(0, 6, out.shape)
+        out = np.clip(out.astype(np.float32) + noise, 0, 255).astype(np.uint8)
+    return out
+
+
+def _scene(face_img: np.ndarray, rnd: random.Random, w: int = 640, h: int = 480) -> np.ndarray:
+    """Кадр камеры над монитором: фото человека в случайном масштабе и месте на фоне комнаты."""
+    bg = np.zeros((h, w, 3), np.uint8)
+    c0 = np.array([rnd.randrange(30, 220) for _ in range(3)], np.float32)
+    c1 = np.array([rnd.randrange(30, 220) for _ in range(3)], np.float32)
+    t = np.linspace(0, 1, h, dtype=np.float32)[:, None, None]
+    bg[:] = (c0 * (1 - t) + c1 * t).astype(np.uint8)
+    k = rnd.uniform(0.35, 1.0) * min(w / face_img.shape[1], h / face_img.shape[0])
+    fw, fh = max(8, int(face_img.shape[1] * k)), max(8, int(face_img.shape[0] * k))
+    small = cv2.resize(face_img, (fw, fh), interpolation=cv2.INTER_AREA)
+    x, y = rnd.randrange(0, max(1, w - fw + 1)), rnd.randrange(0, max(1, h - fh + 1))
+    bg[y:y + fh, x:x + fw] = small[:h - y, :w - x]
+    return bg
+
+
+def _roi(frame: np.ndarray, row: np.ndarray, n: int, rnd: random.Random) -> np.ndarray:
+    """Окрестность лица как в FaceDetector.detect_rois (с небольшим сдвигом, как при движении)."""
+    h, w = frame.shape[:2]
+    x, y, bw, bh = (float(v) for v in row[:4])
+    side = max(bw, bh) * ROI_EXPAND * rnd.uniform(0.9, 1.15)
+    cx = x + bw / 2 + rnd.uniform(-0.15, 0.15) * bw
+    cy = y + bh / 2 + rnd.uniform(-0.15, 0.15) * bh
+    x0, y0, s = int(round(cx - side / 2)), int(round(cy - side / 2)), int(round(side))
+    crop = frame[max(0, y0):min(h, y0 + s), max(0, x0):min(w, x0 + s)]
+    pad = (max(0, -y0), max(0, y0 + s - h), max(0, -x0), max(0, x0 + s - w))
+    if any(pad):
+        crop = cv2.copyMakeBorder(crop, *pad, cv2.BORDER_CONSTANT, value=0)
+    return cv2.resize(crop, (n, n), interpolation=cv2.INTER_AREA if s > n else cv2.INTER_LINEAR)
+
+
+def _shake(row: np.ndarray, rnd: random.Random) -> np.ndarray:
+    """Небольшая ошибка рамки детектора (сдвиг, масштаб, наклон) — вход модели не идеален."""
+    r = row.copy()
+    cx, cy = r[0] + r[2] / 2, r[1] + r[3] / 2
+    k = rnd.uniform(0.92, 1.08)
+    dx, dy = rnd.uniform(-0.05, 0.05) * r[2], rnd.uniform(-0.05, 0.05) * r[3]
+    ang = math.radians(rnd.uniform(-12, 12))
+    c, s = math.cos(ang), math.sin(ang)
+    pts = r[4:14].reshape(5, 2) - (cx, cy)
+    pts = pts @ np.array([[c, s], [-s, c]]) * k + (cx + dx, cy + dy)
+    r[4:14] = pts.reshape(-1)
+    r[2], r[3] = r[2] * k, r[3] * k
+    r[0], r[1] = cx + dx - r[2] / 2, cy + dy - r[3] / 2
+    return r
+
+
+def build_calibration(photos: Path, out: Path, yunet: Path, per_photo: int, seed: int = 7) -> dict:
+    """Готовит 4 папки PNG — ровно те массивы, что программа подаёт на вход моделей.
+    PNG читается компилятором через cv2.imread «как есть», поэтому RGB-массивы сохраняются
+    без перестановки каналов (на диске они выглядят «синими», это нормально)."""
+    rnd = random.Random(seed)
+    det = cv2.FaceDetectorYN.create(str(yunet), "", (320, 320), 0.6, 0.3, 50)
+    dirs = {k: out / k for k in ("full", "roi", "sface", "landmarks")}
+    for d in dirs.values():
+        d.mkdir(parents=True, exist_ok=True)
+    counts = {k: len(list(d.glob("*.png"))) for k, d in dirs.items()}
+    if all(counts.values()):          # набор уже готов (повторный запуск)
+        return {k: (dirs[k], counts[k]) for k in dirs}
+    counts = dict.fromkeys(dirs, 0)
+    for p, img in _photos(photos):
+        for j in range(per_photo):
+            src = _jitter(img, rnd)
+            frame = _scene(src, rnd)
+            full, _ = letterbox(frame, 320, 256)
+            cv2.imwrite(str(dirs["full"] / f"{p.stem}_{j}.png"), full)
+            counts["full"] += 1
+            det.setInputSize((src.shape[1], src.shape[0]))
+            _, faces = det.detect(src)
+            if faces is None:
+                continue
+            for i, row in enumerate(faces[:3]):
+                tag = f"{p.stem}_{j}_{i}"
+                cv2.imwrite(str(dirs["roi"] / f"{tag}.png"), _roi(src, row, 128, rnd))
+                aligned = align_face(src, _shake(row, rnd) if rnd.random() < 0.5 else row)
+                cv2.imwrite(str(dirs["sface"] / f"{tag}.png"), cv2.cvtColor(aligned, cv2.COLOR_BGR2RGB))
+                m, _ = lm_mod.crop_transform(_shake(row, rnd))
+                crop = cv2.warpAffine(src, m, (256, 256), flags=cv2.INTER_LINEAR,
+                                      borderMode=cv2.BORDER_CONSTANT, borderValue=0)
+                cv2.imwrite(str(dirs["landmarks"] / f"{tag}.png"), cv2.cvtColor(crop, cv2.COLOR_BGR2RGB))
+                counts["roi"] += 1
+                counts["sface"] += 1
+                counts["landmarks"] += 1
+    return {k: (dirs[k], counts[k]) for k in dirs}
+
+
+# ----------------------------------------------------------------- compile
+def compile_model(dxcom: str, onnx_path: Path, input_name: str, h: int, w: int, dataset: Path, out_dir: Path,
+                  calib_num: int, q_pro: bool) -> Path:
+    cfg = {
+        "inputs": {input_name: [1, 3, h, w]},
+        "calibration_method": "ema",
+        "calibration_num": calib_num,
+        "default_loader": {
+            "dataset_path": str(dataset.resolve()),
+            "file_extensions": ["png"],
+            "preprocessings": [{"transpose": {"axis": [2, 0, 1]}}, {"expandDim": {"axis": 0}}],
+        },
+    }
+    cfg_path = onnx_path.with_suffix(".json")
+    cfg_path.write_text(json.dumps(cfg, indent=2))
+    work = out_dir / onnx_path.stem
+    work.mkdir(parents=True, exist_ok=True)
+    cmd = [dxcom, "-m", str(onnx_path), "-c", str(cfg_path), "-o", str(work), "--use_gpu", "False"]
+    if q_pro:
+        cmd.append("--use_q_pro")
+    print("→", " ".join(cmd), flush=True)
+    subprocess.run(cmd, check=True)
+    found = sorted(work.glob("*.dxnn"))
+    if not found:
+        raise SystemExit(f"DX-COM не создал .dxnn в {work}")
+    return found[0]
+
+
+def main() -> int:
+    ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    ap.add_argument("--models", type=Path, default=Path.home() / ".local/share/eyetracker/models",
+                    help="папка с исходными моделями (python3 -m eyetracker --download-models)")
+    ap.add_argument("--photos", type=Path, required=True, help="фотографии лиц для калибровки INT8")
+    ap.add_argument("--out", type=Path, default=ROOT / "models" / "dxnn")
+    ap.add_argument("--work", type=Path, default=Path("dxnn-work"), help="рабочая папка (ONNX, калибровка, логи)")
+    ap.add_argument("--dxcom", default=shutil.which("dxcom") or str(Path(sys.executable).parent / "dxcom"))
+    ap.add_argument("--tf-python", default=sys.executable, help="Python с установленным tf2onnx")
+    ap.add_argument("--per-photo", type=int, default=3, help="вариантов (искажений) на одно фото")
+    ap.add_argument("--calibration-num", type=int, default=200)
+    ap.add_argument("--q-pro", action="store_true", help="автоматическое улучшение квантования (дольше)")
+    ap.add_argument("--only", nargs="*", help="компилировать только эти модели (имена .dxnn)")
+    args = ap.parse_args()
+
+    from dx_com import __version__ as com_version  # noqa: F401 — проверка, что DX-COM установлен
+
+    work = args.work
+    work.mkdir(parents=True, exist_ok=True)
+    args.out.mkdir(parents=True, exist_ok=True)
+    yunet_src = args.models / "face_detection_yunet_2023mar.onnx"
+    print("Калибровочный набор…", flush=True)
+    calib = build_calibration(args.photos, work / "calibration", yunet_src, args.per_photo)
+    for k, (d, n) in calib.items():
+        print(f"  {k}: {n} изображений ({d})")
+
+    names = args.only or list(SPECS)
+    manifest_path = args.out / "manifest.json"
+    manifest = json.loads(manifest_path.read_text()) if manifest_path.exists() else {"models": {}}
+    manifest.update(compiler=f"dx-com {com_version}", target="DX-M1 (DX-RT ≥ 3.5, .dxnn v9)", precision="INT8")
+    for name in names:
+        spec = SPECS[name]
+        w, h = spec["size"]
+        stem = Path(name).stem
+        onnx_path = work / f"{stem}.onnx"
+        if name.startswith("yunet"):
+            inp = prepare_yunet(args.models / spec["src"], onnx_path, w, h)
+            data = calib["full" if w == 320 else "roi"][0]
+        elif name.startswith("sface"):
+            inp = prepare_sface(args.models / spec["src"], onnx_path)
+            data = calib["sface"][0]
+        else:
+            inp = prepare_landmarks(args.models / spec["src"], onnx_path, args.tf_python, work)
+            data = calib["landmarks"][0]
+        built = compile_model(args.dxcom, onnx_path, inp, h, w, data, work / "compiled", args.calibration_num,
+                              args.q_pro)
+        dst = args.out / name
+        shutil.copyfile(built, dst)
+        manifest.setdefault("models", {})[name] = {"sha256": sha256(dst), "source": spec["src"], "note": spec["note"],
+                                    "input": f"uint8 NHWC {h}×{w}×3"}
+        print(f"✓ {dst} ({dst.stat().st_size / 1e6:.1f} МБ)", flush=True)
+    manifest_path.write_text(json.dumps(manifest, ensure_ascii=False, indent=2) + "\n")
+    print("Готово. Проверка точности — на плате: python3 scripts/dx_check.py")
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

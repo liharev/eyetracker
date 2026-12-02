@@ -81,6 +81,15 @@ def find_rknn(filename: str) -> Optional[Path]:
     return None
 
 
+def find_dxnn(filename: str) -> Optional[Path]:
+    """Модель для DEEPX DX-M1M (.dxnn): models/dxnn/ в каталоге данных или в исходниках."""
+    for d in search_dirs():
+        candidate = d / "dxnn" / filename
+        if candidate.is_file() and candidate.stat().st_size > 0:
+            return candidate
+    return None
+
+
 def _sha256(path: Path) -> str:
     h = hashlib.sha256()
     with path.open("rb") as fh:

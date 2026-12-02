@@ -59,17 +59,44 @@ SECTIONS: List[Tuple[str, str, str, List[HelpItem]]] = [
            "is not recommended: monitoring does not work unless the program is running.",
            "general.autostart", "autostart"),
          H("Нейросети выполнять на:",
-           "Где выполнять поиск, распознавание лиц и оценку взгляда. NPU (нейропроцессор RK3588) почти не "
-           "нагружает процессор: на ROCK 5T нагрузка программы снижается примерно вдвое. «Автоматически» — "
-           "NPU, если он доступен, иначе процессор. Если NPU выбран, но не запустился, программа сама работает "
-           "на CPU (причина — на вкладке «Диагностика»).",
-           "Where face detection, recognition and gaze estimation run. The NPU (RK3588 neural processor) "
-           "barely loads the CPU: on the ROCK 5T the program load drops by about half. “Automatic” — the NPU "
-           "if available, otherwise the CPU. If the NPU is selected but fails to start, the program "
-           "automatically uses the CPU (the reason is shown on the “Diagnostics” tab).",
+           "Где выполнять поиск, распознавание лиц и оценку взгляда. Нейроускорители почти не нагружают "
+           "процессор: на ROCK 5T нагрузка программы снижается примерно вдвое. «Автоматически» — встроенный "
+           "NPU RK3588, а плата DEEPX DX-M1M (если установлена) — в резерве: на неё работа переходит, когда "
+           "встроенный NPU загружают другие программы. «Только встроенный NPU» и «Только DX-M1M» — без "
+           "переключений. Если выбранный ускоритель не запустился, программа сама работает на CPU (причина — "
+           "на вкладке «Диагностика»).",
+           "Where face detection, recognition and gaze estimation run. Neural accelerators barely load the "
+           "CPU: on the ROCK 5T the program load drops by about half. “Automatic” — the built-in RK3588 NPU, "
+           "with the DEEPX DX-M1M board (if installed) in reserve: work moves to it when other programs load "
+           "the built-in NPU. “Built-in NPU only” and “DX-M1M only” — no switching. If the selected "
+           "accelerator fails to start, the program automatically uses the CPU (the reason is shown on the "
+           "“Diagnostics” tab).",
            "processing.accelerator", "accel",
-           values={"auto": "Автоматически (NPU, если доступен)", "npu": "NPU RK3588",
+           values={"auto": "Автоматически (встроенный NPU, DX-M1M — в резерве)",
+                   "npu": "Только встроенный NPU RK3588", "dxm1m": "Только DEEPX DX-M1M",
                    "cpu": "Только процессор (CPU)"}),
+         H("Переносить работу на DX-M1M, когда встроенный NPU загружен",
+           "Только в режиме «Автоматически». Программа следит, насколько встроенный NPU занят другими "
+           "программами, и при устойчивой загрузке выше порога (3 с) переносит все нейросети на DX-M1M — "
+           "мгновенно, модели для обоих ускорителей загружены заранее. Когда загрузка держится ниже половины "
+           "порога 20 с, работа возвращается на встроенный NPU. Каждое переключение записывается в журнал. "
+           "Выключено — DX-M1M используется, только если встроенного NPU нет.",
+           "“Automatic” mode only. The program watches how busy the built-in NPU is with other programs and, "
+           "when the load stays above the threshold (3 s), moves all neural networks to the DX-M1M — "
+           "instantly, the models for both accelerators are loaded in advance. When the load stays below half "
+           "the threshold for 20 s, work returns to the built-in NPU. Every switch is written to the log. "
+           "Off — the DX-M1M is used only if there is no built-in NPU.",
+           "processing.dx_offload", "dx_offload"),
+         H("Порог загрузки встроенного NPU:",
+           "Загрузка встроенного NPU другими программами, при которой работа переходит на DX-M1M. Загрузка "
+           "берётся из драйвера NPU, если программе это разрешено (обычно только root), иначе оценивается по "
+           "задержке собственных вызовов NPU: занятый NPU ставит задачи в очередь, и они выполняются дольше. "
+           "Меньше — раньше переход на DX-M1M; больше — дольше работа на встроенном NPU.",
+           "The load of the built-in NPU by other programs at which work moves to the DX-M1M. The load is "
+           "read from the NPU driver if the program is allowed to (usually root only), otherwise it is "
+           "estimated from the latency of the program's own NPU calls: a busy NPU queues tasks and they take "
+           "longer. Lower — earlier move to the DX-M1M; higher — longer work on the built-in NPU.",
+           "processing.dx_offload_load", "dx_offload_load", unit=" %"),
          H("Ядро NPU:",
            "У NPU RK3588 три ядра. «Автоматически» — выбирает драйвер. Укажите конкретное ядро, если другие "
            "программы тоже используют NPU и нужно разнести нагрузку. Задачи программы на NPU всегда идут с "
@@ -507,11 +534,24 @@ SECTIONS: List[Tuple[str, str, str, List[HelpItem]]] = [
            "разрешённые программе, выделены рамкой. График — нагрузка программы за 2 минуты.",
            "Load of the program (as a percentage of one core and of all cores), of the whole system and of each "
            "core; cores allowed for the program are outlined. The graph shows the program load over 2 minutes."),
-         H("Нейропроцессор (NPU)",
-           "Используется ли NPU, доля его времени, занятая программой, и время выполнения каждой модели. "
-           "Загрузка NPU всей системой доступна только с правами администратора.",
-           "Whether the NPU is used, the share of its time used by the program and the run time of each model. "
-           "The whole-system NPU load is only available with root privileges."),
+         H("Встроенный нейропроцессор (NPU RK3588)",
+           "Используется ли встроенный NPU, доля его времени, занятая программой, время выполнения каждой "
+           "модели и загрузка NPU другими программами. Точная загрузка доступна только с правами "
+           "администратора; без них она оценивается по задержке вызовов программы (по ней же решается "
+           "перенос работы на DX-M1M).",
+           "Whether the built-in NPU is used, the share of its time used by the program, the run time of each "
+           "model and the NPU load by other programs. The exact load is only available with root privileges; "
+           "without them it is estimated from the latency of the program's calls (the move to the DX-M1M is "
+           "decided by the same value)."),
+         H("Ускоритель DEEPX DX-M1M",
+           "Состояние платы DX-M1M: используется, в резерве или недоступна; загрузка каждого из трёх ядер "
+           "NPU (данные службы dxrtd), температура ядер, доля времени платы, занятая программой, частота и "
+           "напряжение ядер (0 мВ — ядра обесточены в простое, это нормально), занятая память платы, версия "
+           "прошивки и подключение PCIe. Выше 90 °C плата снижает частоту — проверьте охлаждение.",
+           "DX-M1M board state: in use, in reserve or unavailable; the load of each of the three NPU cores "
+           "(dxrtd service data), core temperatures, the share of the board time used by the program, core "
+           "clock and voltage (0 mV — cores are powered down when idle, this is normal), used board memory, "
+           "firmware version and PCIe link. Above 90 °C the board lowers its clock — check the cooling."),
          H("Оперативная память (RAM)", "Память программы и всей системы, подкачка.",
            "Memory of the program and of the whole system, swap."),
          H("Температура", "Температура датчиков SoC (процессор, NPU, GPU и др.). Выше 85 °C — перегрев.",

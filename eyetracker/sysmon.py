@@ -13,7 +13,7 @@ import time
 from dataclasses import dataclass, field
 from typing import Dict, List, Optional, Tuple
 
-from . import npu, paths
+from . import accel, dxrt, npu, paths
 from .resources import efficiency_cores
 
 CLK_TCK = os.sysconf("SC_CLK_TCK") if hasattr(os, "sysconf") else 100
@@ -65,6 +65,12 @@ class Snapshot:
     npu_sys_load: Optional[List[int]] = None  # загрузка ядер NPU (если доступна системой)
     npu_freq_mhz: Optional[int] = None
     npu_models: Dict[str, float] = field(default_factory=dict)  # среднее время вызова, мс
+    dx_present: bool = False              # плата DEEPX в системе (/dev/dxrt0)
+    dx_available: bool = False
+    dx_note: str = ""
+    dx: Optional["dxrt.DeviceStatus"] = None  # температура, загрузка ядер, частота, память
+    dx_prog_pct: float = 0.0              # доля времени DX-M1M, занятая программой
+    dx_models: Dict[str, float] = field(default_factory=dict)
     disk_free_gb: float = 0.0
     disk_total_gb: float = 0.0
     data_mb: float = 0.0
@@ -76,6 +82,7 @@ class SystemMonitor:
         self._prev_proc: Optional[Tuple[float, int]] = None
         self._prev_cores: Dict[int, Tuple[int, int]] = {}
         self._prev_npu: Optional[Tuple[float, float, Dict[str, list]]] = None
+        self._prev_dx: Optional[Tuple[float, float, Dict[str, list]]] = None
         self._data_size_t = 0.0
         self._data_mb = 0.0
         self._kinds = self._core_kinds()
@@ -137,23 +144,31 @@ class SystemMonitor:
 
     @staticmethod
     def _npu_system() -> Tuple[Optional[List[int]], Optional[int]]:
-        load = None
-        txt = _read("/sys/kernel/debug/rknpu/load")      # обычно доступно только root
-        if txt and "%" in txt:
-            load = [int(x.split("%")[0].split()[-1]) for x in txt.split(",") if "%" in x]
+        # /sys/class/devfreq/*npu*/load не используется: при регуляторе rknpu_ondemand он всегда «100»
+        dbg = accel.rknpu_debugfs_load()          # обычно доступно только root
+        load = dbg[1] if dbg else None
         freq = None
         for d in glob.glob("/sys/class/devfreq/*npu*"):
             f = _int(d + "/cur_freq")
             if f:
                 freq = f // 1_000_000
-            if load is None:
-                v = _read(d + "/load")
-                if v and "@" in v:
-                    try:
-                        load = [int(v.split("@")[0])]
-                    except ValueError:
-                        pass
         return load, freq
+
+    @staticmethod
+    def _share(stats: dict, prev, now: float) -> Tuple[float, Dict[str, float], tuple]:
+        """Доля времени ускорителя, занятая программой, и среднее время вызова каждой модели (мс)."""
+        busy = stats["busy_s"]
+        models = {k: list(v) for k, v in stats["models"].items()}
+        pct, times = 0.0, {}
+        if prev:
+            dt = now - prev[0]
+            if dt > 0:
+                pct = min(100.0, 100.0 * (busy - prev[1]) / dt)
+            for name, (n, tsum) in models.items():
+                pn, pt = prev[2].get(name, [0, 0.0])
+                if n > pn:
+                    times[name] = (tsum - pt) / (n - pn) * 1000
+        return pct, times, (now, busy, models)
 
     def _data_size(self) -> float:
         now = time.time()
@@ -226,18 +241,14 @@ class SystemMonitor:
         s.temps = self._temps()
 
         s.npu_available, s.npu_note = npu.availability() if npu.device_present() else (False, "")
-        busy = npu.STATS["busy_s"]
-        models = {k: list(v) for k, v in npu.STATS["models"].items()}
-        if self._prev_npu:
-            dt = now - self._prev_npu[0]
-            if dt > 0:
-                s.npu_prog_pct = min(100.0, 100.0 * (busy - self._prev_npu[1]) / dt)
-            for name, (n, tsum) in models.items():
-                pn, pt = self._prev_npu[2].get(name, [0, 0.0])
-                if n > pn:
-                    s.npu_models[name] = (tsum - pt) / (n - pn) * 1000
-        self._prev_npu = (now, busy, models)
+        s.npu_prog_pct, s.npu_models, self._prev_npu = self._share(npu.STATS, self._prev_npu, now)
         s.npu_sys_load, s.npu_freq_mhz = self._npu_system()
+
+        s.dx_present = dxrt.device_present()
+        if s.dx_present:
+            s.dx_available, s.dx_note = dxrt.availability()
+            s.dx = dxrt.read_status() if s.dx_available else None
+        s.dx_prog_pct, s.dx_models, self._prev_dx = self._share(dxrt.STATS, self._prev_dx, now)
 
         try:
             du = shutil.disk_usage(paths.data_dir())
@@ -259,6 +270,7 @@ LEVELS = {
     "swap_pct": (25.0, 60.0),
     "temp": (70.0, 85.0),
     "npu": (40.0, 75.0),
+    "dx_temp": (75.0, 90.0),         # DX-M1M: выше ~90 °C плата снижает частоту (троттлинг)
     "proc_ms": (100.0, 180.0),       # время обработки кадра при 5 кадр/с (бюджет 200 мс)
     "disk_free_pct": (15.0, 5.0),    # reverse
 }

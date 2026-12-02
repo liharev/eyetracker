@@ -129,20 +129,26 @@ class FaceDetector:
 
 
 class NpuFaceDetector(FaceDetector):
-    """YuNet на NPU RK3588: модели фиксированного размера 320×256 (кадр) и 128×128 (окрестность)."""
+    """YuNet на нейроускорителе — встроенном NPU RK3588 (.rknn) или DEEPX DX-M1M (.dxnn):
+    модели фиксированного размера 320×256 (кадр) и 128×128 (окрестность)."""
 
     FULL = (320, 256)
 
     def __init__(self, full_model: Path, roi_model: Path, score_threshold: float = 0.75,
                  nms_threshold: float = 0.3, core: str = "auto"):
-        from ..npu import RknnModel
+        from ..accel import backend_of, open_model
 
+        self.backend = backend_of(full_model)
         self.score_threshold = score_threshold
         self.nms_threshold = nms_threshold
         self.detect_width = self.FULL[0]
         self.roi_size = ROI_SIZE
-        self._full = RknnModel(full_model, core)
-        self._roi = RknnModel(roi_model, core)
+        self._full = open_model(full_model, core)
+        self._roi = open_model(roi_model, core)
+
+    def probe(self) -> None:
+        """Короткая пробная задача (окрестность 128×128) — для оценки загрузки NPU."""
+        self._roi.run([np.zeros((self.roi_size, self.roi_size, 3), np.uint8)])
 
     def set_threshold(self, value: float) -> None:
         self.score_threshold = float(value)
