@@ -8,7 +8,7 @@ import os
 import threading
 from dataclasses import asdict, dataclass, field, fields, is_dataclass
 from pathlib import Path
-from typing import Any, Dict, Optional
+from typing import Any, Dict, List, Optional
 
 from . import paths
 
@@ -117,6 +117,10 @@ class MonitorConfig:
     yaw_max: float = 28.0
     pitch_min: float = -42.0
     pitch_max: float = 10.0
+    # Зоны, полученные одной калибровкой на каждом ускорителе ({"rk": [yaw_min, yaw_max, pitch_min,
+    # pitch_max], "dx": [...]}): у DX-M1M (INT8) углы взгляда немного смещены относительно встроенного
+    # NPU (FP16), поэтому у каждого ускорителя своя зона. Пусто — для всех действует зона выше.
+    accel_zones: Dict[str, List[float]] = field(default_factory=dict)
 
 
 @dataclass

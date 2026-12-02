@@ -356,3 +356,77 @@ def test_dxrt_callback_copies_outputs():
     m._on_done((dxrt._Slice * 1)(s), 1, None, None)
     a[:] = -1                                   # данные среды выполнения после вызова уже недействительны
     assert m._result[0].shape == (1, 10) and m._result[0][0, 9] == 9 and m.output_names == ["out"]
+
+
+@need_models
+def test_calibration_measures_gaze_on_both_accelerators(emulated, emulated_dx, monkeypatch, tmp_path):
+    """Во время калибровки взгляд оценивается и на DX-M1M (в резерве), чтобы у него была своя зона."""
+    from eyetracker.config import Config
+    from eyetracker.devtools import FakeCamera, FakeLocker
+    from eyetracker.engine import Engine
+    from eyetracker.events import EventDispatcher, EventStore
+    from eyetracker.vision.recognizer import FaceDatabase
+
+    monkeypatch.setattr(accel, "rknpu_debugfs_load", lambda: (5.0, [5, 5, 5]))
+    cfg = Config()
+    cfg.processing.fps = cfg.processing.idle_fps = 20
+    cfg.processing.cpu_cores = ""
+    cams = []
+    eng = Engine(cfg, FaceDatabase(tmp_path / "f"), EventDispatcher(cfg, EventStore(tmp_path / "e.db"), None),
+                 locker=FakeLocker(), allow_download=False,
+                 camera_factory=lambda c: cams.append(FakeCamera(c)) or cams[-1])
+    eng.start()
+    try:
+        t0 = time.time()
+        while not cams and time.time() - t0 < 10:
+            time.sleep(0.02)
+        cams[0].frame = frames()[0]
+        eng.calibration_mode = True
+        t0 = time.time()
+        while time.time() - t0 < 15 and accel.DX not in eng.latest_gaze_alt():
+            time.sleep(0.05)
+        alt = eng.latest_gaze_alt()
+        main = eng.latest_gaze()
+        assert eng.active_backend == accel.RK and accel.DX in alt and main is not None
+        assert eng.status.dx_loaded                        # на время калибровки модели загружены на DX-M1M
+        assert abs(alt[accel.DX][1].yaw - main[1].yaw) < 1.0   # эмуляция DX — те же модели в FP32
+    finally:
+        eng.calibration_mode = False
+        eng.stop()
+
+
+def test_calibration_window_collects_zone_per_accelerator(monkeypatch):
+    from eyetracker.qt import QtWidgets
+    from eyetracker.ui import calibration as cal
+    from eyetracker.vision.gaze import GazeSample
+
+    qapp = QtWidgets.QApplication.instance() or QtWidgets.QApplication(["t", "-platform", "offscreen"])  # noqa: F841
+    monkeypatch.setattr(cal.QtCore.QTimer, "singleShot", staticmethod(lambda *a: None))
+
+    class Eng:
+        active_backend = "rk"
+        calibration_mode = False
+        t = 0.0
+        yaw = pitch = 0.0
+
+        def latest_gaze(self):
+            return (self.t, GazeSample(self.yaw, self.pitch, 0, 0))
+
+        def latest_gaze_alt(self):
+            return {"dx": (self.t, GazeSample(self.yaw + 3, self.pitch + 2, 0, 0))}
+
+    eng = Eng()
+    w = cal.CalibrationWindow(eng, 4.0)
+    got = []
+    w.calibrated.connect(got.append)
+    w._next_point()                                      # первая точка
+    for x, y in cal.POINTS:
+        w._begin_collect()
+        for _ in range(cal.MIN_SAMPLES + 2):
+            eng.t += 1
+            eng.yaw, eng.pitch = (x - 0.5) * 40, (0.5 - y) * 30
+            w._poll()
+        w._end_collect()                                 # медианы точки → следующая точка / готово
+    zone = got[0]
+    assert zone.backend == "rk" and set(zone.alt) == {"dx"}
+    assert abs(zone.alt["dx"].yaw_min - zone.yaw_min - 3) < 1e-6 and abs(zone.alt["dx"].pitch_max - zone.pitch_max - 2) < 1e-6

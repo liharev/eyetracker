@@ -880,6 +880,9 @@ class SettingsDialog(QtWidgets.QDialog):
             return
         mc = self._mon[key]
         scr = next(s for s in self._screens if s.key == key)
+        new = (self.yaw_min.value(), self.yaw_max.value(), self.pitch_min.value(), self.pitch_max.value())
+        if any(abs(a - b) > 0.05 for a, b in zip(new, (mc.yaw_min, mc.yaw_max, mc.pitch_min, mc.pitch_max))):
+            mc.accel_zones = {}      # зона задана вручную — одна для всех ускорителей
         mc.yaw_min, mc.yaw_max = self.yaw_min.value(), self.yaw_max.value()
         mc.pitch_min, mc.pitch_max = self.pitch_min.value(), self.pitch_max.value()
         mc.calibrated, mc.width, mc.height = True, scr.width, scr.height
@@ -910,8 +913,7 @@ class SettingsDialog(QtWidgets.QDialog):
         for key, zone in results.items():
             scr = next(s for s in self._screens if s.key == key)
             mc = self._mon[key]
-            mc.yaw_min, mc.yaw_max, mc.pitch_min, mc.pitch_max = zone.yaw_min, zone.yaw_max, zone.pitch_min, \
-                zone.pitch_max
+            mon.store_calibration(mc, zone)
             mc.calibrated, mc.width, mc.height, mc.label = True, scr.width, scr.height, scr.label
         self._refresh_monitor_items()
         self._monitor_selected()
@@ -928,6 +930,7 @@ class SettingsDialog(QtWidgets.QDialog):
         mc.yaw_min, mc.yaw_max, mc.pitch_min, mc.pitch_max = d.zone_yaw_min, d.zone_yaw_max, d.zone_pitch_min, \
             d.zone_pitch_max
         mc.calibrated = False
+        mc.accel_zones = {}
         self._refresh_monitor_items()
         self._monitor_selected()
 

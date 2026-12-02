@@ -98,3 +98,33 @@ def test_config_roundtrip_and_signature():
     moved = ScreenInfo(RIGHT.key, RIGHT.name, RIGHT.label, 2560, 1440, 0, 0)
     assert layout_signature([LEFT, RIGHT]) != layout_signature([LEFT, moved])
     assert layout_signature([LEFT, RIGHT]) == layout_signature([RIGHT, LEFT])
+
+
+def test_zone_per_accelerator_from_one_calibration():
+    """Одна калибровка — своя зона для встроенного NPU и для DX-M1M (INT8 смещает углы взгляда)."""
+    from eyetracker.config import ConfigStore
+    from eyetracker.monitors import store_calibration
+    from eyetracker.vision.gaze import GazeZone
+
+    cfg = Config()
+    sync_entries(cfg, [LEFT])
+    mc = cfg.gaze.monitors[LEFT.key]
+    zone = GazeZone(-20, 20, -30, 0, backend="rk")
+    zone.alt["dx"] = GazeZone(-17, 23, -27, 3)            # на DX-M1M те же точки на 3° правее и выше
+    store_calibration(mc, zone)
+    mc.calibrated, mc.width, mc.height = True, LEFT.width, LEFT.height
+    assert (mc.yaw_min, mc.pitch_max) == (-20, 0) and set(mc.accel_zones) == {"rk", "dx"}
+    import tempfile
+    from pathlib import Path
+    store = ConfigStore(Path(tempfile.mkdtemp()) / "c.json")
+    store.save(cfg)
+    cfg = store.load()                                      # переживает сохранение
+    z = resolve(cfg, [LEFT]).zones[0]
+    m = 0.0
+    # взгляд (22°, 2°): на встроенном NPU — мимо зоны, на DX-M1M — в своей зоне
+    assert not on_screen([z.for_backend("rk")], 22, 2, m)
+    assert on_screen([z.for_backend("dx")], 22, 2, m)
+    assert z.for_backend("cpu").zone == z.zone              # для ускорителя без калибровки — общая зона
+    mc = cfg.gaze.monitors[LEFT.key]
+    mc.accel_zones = {"dx": ["мусор"]}                      # испорченная запись игнорируется
+    assert resolve(cfg, [LEFT]).zones[0].alt == {}

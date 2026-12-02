@@ -8,7 +8,7 @@ from __future__ import annotations
 
 import math
 from dataclasses import dataclass, field
-from typing import List, Optional
+from typing import Dict, List, Optional
 
 from .config import Config, MonitorConfig
 from .vision.gaze import GazeZone
@@ -46,6 +46,12 @@ class MonitorZone:
     zone: GazeZone
     enabled: bool
     calibrated: bool
+    alt: Dict[str, GazeZone] = field(default_factory=dict)   # зоны той же калибровки на других ускорителях
+
+    def for_backend(self, backend: str) -> "MonitorZone":
+        """Зона для ускорителя, на котором сейчас оценивается взгляд (если для него есть калибровка)."""
+        z = self.alt.get(backend)
+        return self if z is None else MonitorZone(self.key, self.label, z, self.enabled, self.calibrated, self.alt)
 
     def distance(self, yaw: float, pitch: float) -> float:
         """Расстояние (в градусах) от направления взгляда до зоны; 0 — внутри зоны."""
@@ -65,6 +71,26 @@ class Resolution:
 
 def zone_of(mc: MonitorConfig, margin: float = 0.0) -> GazeZone:
     return GazeZone(mc.yaw_min, mc.yaw_max, mc.pitch_min, mc.pitch_max, margin)
+
+
+def accel_zones_of(mc: MonitorConfig) -> Dict[str, GazeZone]:
+    out = {}
+    for backend, v in (mc.accel_zones or {}).items():
+        try:
+            a, b, c, d = (float(x) for x in v)
+        except (TypeError, ValueError):
+            continue
+        if a < b and c < d:
+            out[str(backend)] = GazeZone(a, b, c, d)
+    return out
+
+
+def store_calibration(mc: MonitorConfig, zone: GazeZone) -> None:
+    """Записать результат калибровки: основная зона + зоны на всех ускорителях, где оценивался взгляд."""
+    mc.yaw_min, mc.yaw_max, mc.pitch_min, mc.pitch_max = zone.yaw_min, zone.yaw_max, zone.pitch_min, zone.pitch_max
+    mc.accel_zones = {}
+    for backend, z in ([(zone.backend, zone)] if zone.backend else []) + list(zone.alt.items()):
+        mc.accel_zones[backend] = [round(z.yaw_min, 2), round(z.yaw_max, 2), round(z.pitch_min, 2), round(z.pitch_max, 2)]
 
 
 def calibration_valid(mc: Optional[MonitorConfig], s: ScreenInfo) -> bool:
@@ -113,7 +139,7 @@ def resolve(cfg: Config, screens: List[ScreenInfo]) -> Resolution:
         if mc.enabled and not valid:
             res.needs_calibration.append(s)
         if valid:
-            res.zones.append(MonitorZone(s.key, s.label, zone_of(mc), mc.enabled, True))
+            res.zones.append(MonitorZone(s.key, s.label, zone_of(mc), mc.enabled, True, accel_zones_of(mc)))
         elif single:
             # один монитор без калибровки — зона по умолчанию (как в версиях с одним монитором)
             res.zones.append(MonitorZone(s.key, s.label, GazeZone(g.zone_yaw_min, g.zone_yaw_max, g.zone_pitch_min,

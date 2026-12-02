@@ -389,10 +389,16 @@ SECTIONS: List[Tuple[str, str, str, List[HelpItem]]] = [
            "Калибровка каждого отмеченного монитора по очереди: на мониторе появляются 5 точек (центр и углы), "
            "на которые нужно посмотреть, около 15 секунд на монитор. Выполняйте сидя в обычном рабочем "
            "положении; затем нажмите «Применить». Калибровка, предложенная программой после изменения "
-           "мониторов, сохраняется сразу.",
+           "мониторов, сохраняется сразу. Если установлена плата DX-M1M и включён перенос работы на неё, "
+           "взгляд во время калибровки оценивается сразу на обоих ускорителях и для каждого сохраняется своя "
+           "зона: DX-M1M считает в INT8, и его углы взгляда смещены на 2–3° относительно встроенного NPU. "
+           "Ручная правка зоны действует на оба ускорителя.",
            "Calibrates each checked monitor in turn: 5 dots (center and corners) appear on the monitor for you to "
            "look at, about 15 seconds per monitor. Do it sitting in your usual working position; then press "
-           "“Apply”. Calibration offered by the program after a monitor change is saved immediately."),
+           "“Apply”. Calibration offered by the program after a monitor change is saved immediately. If a DX-M1M "
+           "board is installed and moving work to it is enabled, gaze is estimated on both accelerators at once "
+           "during calibration and each gets its own zone: the DX-M1M computes in INT8 and its gaze angles are "
+           "offset by 2–3° from the built-in NPU. A manual zone edit applies to both accelerators."),
          H("Калибровать выбранный…", "Калибровка только монитора, выбранного в списке.",
            "Calibrates only the monitor selected in the list."),
          H("Сбросить калибровку выбранного",

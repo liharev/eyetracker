@@ -491,7 +491,7 @@ def apply_calibration(cfg: Config, results: dict, screens: dict) -> None:
         s = screens[key]
         mc = cfg.gaze.monitors.setdefault(key, MonitorConfig(label=s.label))
         mc.label, mc.width, mc.height, mc.calibrated = s.label, s.width, s.height, True
-        mc.yaw_min, mc.yaw_max, mc.pitch_min, mc.pitch_max = zone.yaw_min, zone.yaw_max, zone.pitch_min, zone.pitch_max
+        mon.store_calibration(mc, zone)
     cfg.gaze.calibrated = True
 
 

@@ -16,7 +16,7 @@ from __future__ import annotations
 
 import logging
 import math
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Optional, Tuple
 
@@ -51,6 +51,8 @@ class GazeZone:
     pitch_min: float
     pitch_max: float
     margin: float = 0.0
+    backend: str = ""          # на каком ускорителе получена калибровкой (rk / dx / cpu)
+    alt: dict = field(default_factory=dict, compare=False)   # {ускоритель: GazeZone} той же калибровки
 
     def contains(self, yaw: float, pitch: float) -> bool:
         m = self.margin

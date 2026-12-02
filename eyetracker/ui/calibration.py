@@ -2,7 +2,7 @@
 from __future__ import annotations
 
 import statistics
-from typing import List, Optional, Tuple
+from typing import Dict, List, Optional, Tuple
 
 from ..i18n import tr
 from ..qt import Qt, QtCore, QtGui, QtWidgets, Signal
@@ -29,6 +29,10 @@ class CalibrationWindow(QtWidgets.QWidget):
         self.phase = "intro"
         self.samples: List[Tuple[float, float]] = []
         self.results: List[Tuple[float, float]] = []
+        # оценки взгляда на других ускорителях (параллельно, на тех же кадрах): {ускоритель: [...]}
+        self.samples_alt: Dict[str, List[Tuple[float, float]]] = {}
+        self.results_alt: Dict[str, List[Tuple[float, float]]] = {}
+        self._last_alt: Dict[str, float] = {}
         self.error = ""
         self._collect_from = 0.0
         self._timer = QtCore.QTimer(self)
@@ -57,12 +61,17 @@ class CalibrationWindow(QtWidgets.QWidget):
         if self.idx >= len(POINTS):
             try:
                 zone = GazeZone.from_points(self.results, self.margin)
+                zone.backend = getattr(self.engine, "active_backend", "")
+                for b, pts in self.results_alt.items():
+                    if len(pts) == len(POINTS):          # ускоритель видел все точки — у него своя зона
+                        zone.alt[b] = GazeZone.from_points(pts, self.margin)
                 self._finish(zone, "")
             except ValueError as exc:
                 self._finish(None, str(exc))
             return
         self.phase = "settle"
         self.samples = []
+        self.samples_alt = {}
         self.update()
         QtCore.QTimer.singleShot(SETTLE_MS, self._begin_collect)
 
@@ -73,6 +82,7 @@ class CalibrationWindow(QtWidgets.QWidget):
         self._collect_from = QtCore.QDateTime.currentMSecsSinceEpoch()
         latest = self.engine.latest_gaze()
         self._last_t = latest[0] if latest else -1.0
+        self._last_alt = {b: t for b, (t, _) in self._alt().items()}
         self._timer.start(50)
         QtCore.QTimer.singleShot(COLLECT_MS, self._end_collect)
         self.update()
@@ -84,6 +94,14 @@ class CalibrationWindow(QtWidgets.QWidget):
             s = latest[1]
             if not s.eyes_closed:
                 self.samples.append((s.yaw, s.pitch))
+        for b, (t, s) in self._alt().items():
+            if t != self._last_alt.get(b) and not s.eyes_closed:
+                self._last_alt[b] = t
+                self.samples_alt.setdefault(b, []).append((s.yaw, s.pitch))
+
+    def _alt(self) -> dict:
+        fn = getattr(self.engine, "latest_gaze_alt", None)
+        return fn() if fn else {}
 
     def _end_collect(self) -> None:
         if self.phase == "done":
@@ -95,6 +113,10 @@ class CalibrationWindow(QtWidgets.QWidget):
             return
         self.results.append((statistics.median(s[0] for s in self.samples),
                              statistics.median(s[1] for s in self.samples)))
+        for b, smp in self.samples_alt.items():
+            if len(smp) >= MIN_SAMPLES:
+                self.results_alt.setdefault(b, []).append((statistics.median(x[0] for x in smp),
+                                                           statistics.median(x[1] for x in smp)))
         self._next_point()
 
     def _finish(self, zone: Optional[GazeZone], error: str) -> None:

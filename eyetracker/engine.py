@@ -107,6 +107,7 @@ class Engine:
         self._preview: Optional[np.ndarray] = None
         self._last_frame: Optional[np.ndarray] = None
         self._latest_gaze: Optional[Tuple[float, GazeSample]] = None
+        self._latest_gaze_alt: dict = {}
         self._data_lock = threading.Lock()
         self._stage = GazeStage.NORMAL
         self._db_version = -1
@@ -301,8 +302,11 @@ class Engine:
         self.gaze = None
 
     def _init_gaze(self) -> None:
+        self.gaze = self._make_gaze(getattr(self, "active_backend", accel.CPU))
+        self.status.gaze_method = self.gaze.method
+
+    def _make_gaze(self, backend: str) -> GazeEstimator:
         p = self.cfg.processing
-        backend = getattr(self, "active_backend", accel.CPU)
         old = self._gazes.pop(backend, None)
         if old:
             old.close()
@@ -319,11 +323,39 @@ class Engine:
             iris_npu = models.find_dxnn("iris_64.dxnn")
             if npu_model is None or iris_npu is None:
                 npu_model = iris_npu = None     # без обеих моделей — взгляд на CPU
-        self.gaze = GazeEstimator(lm, p.precise_gaze, self.cfg.gaze.eye_gain,
-                                  "npu" if npu_model else p.gaze_backend, npu_model, p.npu_core,
-                                  iris_model=iris, iris_npu=iris_npu)
-        self._gazes[backend] = self.gaze
-        self.status.gaze_method = self.gaze.method
+        g = GazeEstimator(lm, p.precise_gaze, self.cfg.gaze.eye_gain,
+                          "npu" if npu_model else p.gaze_backend, npu_model, p.npu_core,
+                          iris_model=iris, iris_npu=iris_npu)
+        self._gazes[backend] = g
+        return g
+
+    def _calibration_backends(self) -> List[str]:
+        """Другие ускорители, на которые может перейти работа: во время калибровки взгляд оценивается
+        и на них — у каждого своя зона (DX-M1M в INT8 смещён относительно встроенного NPU в FP16)."""
+        if self._selector is None:
+            return []
+        return [b for b in (accel.RK, accel.DX) if b != self.active_backend]
+
+    def _alt_gaze(self, frame: np.ndarray, row: np.ndarray, now: float) -> None:
+        for b in self._calibration_backends():
+            try:
+                if b not in self._sets and not self._try_set(b):
+                    continue
+                if b == accel.DX:
+                    self._dx_idle_t = now          # выгрузится через минуту после калибровки
+                g = self._gazes.get(b) or self._make_gaze(b)
+                sample = g.estimate(frame, row)
+            except Exception as exc:  # noqa: BLE001
+                log.warning("Калибровка на %s: %s", accel.NAMES[b], exc)
+                continue
+            if sample is not None:
+                with self._data_lock:
+                    self._latest_gaze_alt[b] = (now, sample)
+
+    def latest_gaze_alt(self) -> dict:
+        """{ускоритель: (время, GazeSample)} — оценки взгляда на других ускорителях (только при калибровке)."""
+        with self._data_lock:
+            return dict(self._latest_gaze_alt)
 
     # ------------------------------------------------------- offload to DX-M1M
     PROBE_S = 5.0        # как часто проверять встроенный NPU, пока работа идёт на DX-M1M
@@ -538,6 +570,7 @@ class Engine:
         need_gaze = (cfg.gaze.enabled or self.calibration_mode or self.preview_enabled) and not paused
         on_screen: Optional[bool] = None
         zones = self._zones or [mon.MonitorZone("", "", gaze_zone(cfg), True, cfg.gaze.calibrated)]
+        zones = [z.for_backend(self.active_backend) for z in zones]
         if need_gaze and self.gaze is None:
             self._init_gaze()
         # Пока предупреждения нет, взгляд достаточно оценивать 2–3 раза в секунду (таймеры T1–T3
@@ -554,6 +587,8 @@ class Engine:
                 else:
                     with self._data_lock:
                         self._latest_gaze = (now, sample)
+                    if self.calibration_mode:
+                        self._alt_gaze(frame, target.row, now)
                     looked = mon.classify(zones, sample.yaw, sample.pitch, cfg.gaze.zone_margin)
                     on_screen = looked is not None and looked.enabled
                     self.status.gaze_monitor = looked.label if looked is not None else ""
