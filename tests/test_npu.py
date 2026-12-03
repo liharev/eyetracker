@@ -430,3 +430,39 @@ def test_calibration_window_collects_zone_per_accelerator(monkeypatch):
     zone = got[0]
     assert zone.backend == "rk" and set(zone.alt) == {"dx"}
     assert abs(zone.alt["dx"].yaw_min - zone.yaw_min - 3) < 1e-6 and abs(zone.alt["dx"].pitch_max - zone.pitch_max - 2) < 1e-6
+
+
+class EmulatedHeadDx(EmulatedDx):
+    """DX-M1M с моделью точек лица «только опорные точки» (99 чисел) — как face_landmarks_256.dxnn."""
+
+    def run(self, images):
+        outs = super().run(images)
+        if Path(self.name).stem != "face_landmarks_256":
+            return outs
+        from eyetracker.vision.landmarks import HEAD_POINTS
+        lm = next(o for o in outs if o.size == 1434).reshape(-1, 3)
+        score = next(o for o in outs if o.size == 1)
+        return [lm[list(HEAD_POINTS)].ravel().astype(np.float32), score]
+
+
+@need_models
+def test_head_only_face_model_with_iris(monkeypatch, emulated_dx):
+    from eyetracker.vision.detector import FaceDetector
+    from eyetracker.vision.gaze import GazeEstimator
+
+    if not models.find("iris_landmark"):
+        pytest.skip("нет модели радужки")
+    monkeypatch.setattr(dxrt, "DxModel", EmulatedHeadDx)
+    task, iris = models.find("face_landmarker"), models.find("iris_landmark")
+    ref = GazeEstimator(task, True, backend="opencv", iris_model=iris)
+    g = GazeEstimator(task, True, backend="npu", rknn_path=models.find_dxnn("face_landmarks_256.dxnn"),
+                      iris_model=iris, iris_npu=models.find_dxnn("iris_64.dxnn"))
+    assert g._landmarks._runner.head_only and g.method == "радужка/dx-m1m"
+    det = FaceDetector(models.find("yunet"), detect_width=320)
+    for img in frames():
+        row = det.detect(img)[0]
+        a, b = ref.estimate(img, row), g.estimate(img, row)
+        assert abs(a.yaw - b.yaw) < 0.3 and abs(a.pitch - b.pitch) < 0.3 and a.eyes_closed == b.eyes_closed
+    # без модели радужки глаз взять неоткуда — полная модель точек лица на CPU
+    g2 = GazeEstimator(task, True, backend="npu", rknn_path=models.find_dxnn("face_landmarks_256.dxnn"))
+    assert "dx-m1m" not in g2.method

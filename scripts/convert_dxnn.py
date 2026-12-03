@@ -137,7 +137,7 @@ def prepare_sface(src: Path, dst: Path) -> str:
     return "data"
 
 
-def prepare_landmarks(src: Path, dst: Path, tf_python: str, tmp: Path, size: int = 256) -> str:
+def prepare_landmarks(src: Path, dst: Path, tf_python: str, tmp: Path, size: int = 256, head: bool = False) -> str:
     """TFLite → ONNX (tf2onnx), затем вход NCHW 0..255: Mul(1/255) → граф без начального Transpose.
     src — face_landmarker.task (модель точек лица) или .tflite (модель радужки)."""
     import onnx
@@ -166,11 +166,44 @@ def prepare_landmarks(src: Path, dst: Path, tf_python: str, tmp: Path, size: int
     del g.input[:]
     g.input.append(helper.make_tensor_value_info(new, TensorProto.FLOAT, [1, 3, size, size]))
     _npu_friendly(m)
+    if head:
+        head_only(m)
     _free_outputs(m)
     m = onnx.shape_inference.infer_shapes(m)
     onnx.checker.check_model(m)
     onnx.save(m, str(dst))
     return new
+
+
+def head_only(m) -> None:
+    """Модель точек лица → только опорные точки поворота головы (HEAD_POINTS): у последней свёртки
+    оставляем их 99 каналов, ненужные выходы (Identity_2) и их ветки удаляем. Результат для этих точек
+    тот же, а дообучение с учётом квантования сосредоточено на них."""
+    from onnx import numpy_helper
+
+    g = m.graph
+    init = {i.name: i for i in g.initializer}
+    conv = next(n for n in g.node if n.op_type == "Conv" and n.name == "Identity")
+    reshape = next(n for n in g.node if n.op_type == "Reshape" and n.input[0] == conv.output[0])
+    ch = [3 * p + c for p in lm_mod.HEAD_POINTS for c in range(3)]
+    w = numpy_helper.to_array(init[conv.input[1]])[ch]
+    b = numpy_helper.to_array(init[conv.input[2]])[ch]
+    g.initializer.extend([numpy_helper.from_array(w, "head_w"), numpy_helper.from_array(b, "head_b"),
+                          numpy_helper.from_array(np.array([1, 1, 1, len(ch)], np.int64), "head_shape")])
+    conv.input[1], conv.input[2], reshape.input[1] = "head_w", "head_b", "head_shape"
+    keep = [o for o in g.output if o.name in ("Identity", "Identity_1")]
+    del g.output[:]
+    g.output.extend(keep)
+    needed = {o.name for o in g.output}
+    alive = []
+    for n in reversed(list(g.node)):                 # удаляем узлы, не ведущие к выходам
+        if any(o in needed for o in n.output):
+            alive.append(n)
+            needed.update(n.input)
+    del g.node[:]
+    g.node.extend(reversed(alive))
+    for i in [i for i in g.initializer if i.name not in needed]:
+        g.initializer.remove(i)
 
 
 def _npu_friendly(m) -> None:
@@ -433,7 +466,8 @@ def main() -> int:
             inp = prepare_landmarks(args.models / spec["src"], onnx_path, args.tf_python, work, size=64)
             data = calib["iris"][0]
         else:
-            inp = prepare_landmarks(args.models / spec["src"], onnx_path, args.tf_python, work)
+            # на DX-M1M глаза даёт модель радужки — от модели лица нужны только опорные точки
+            inp = prepare_landmarks(args.models / spec["src"], onnx_path, args.tf_python, work, head=True)
             data = calib["landmarks"][0]
         built = compile_model(args.dxcom, onnx_path, inp, h, w, data, work / "compiled", args.calibration_num,
                               args.q_pro or spec.get("q_pro", False), QAT.get(name) if args.qat else None)

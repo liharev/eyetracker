@@ -131,6 +131,10 @@ class GazeEstimator:
                     log.warning("Модель точек лица на NPU не запустилась (%s) — используется CPU", exc)
                     self._landmarks = FaceLandmarks(landmarker_model, "auto")
                 self._landmarks.iris = self._make_iris(iris_model, iris_npu, backend, core)
+                if self._landmarks.iris is None and getattr(self._landmarks._runner, "head_only", False):
+                    # модель без точек глаз, а модели радужки нет — полная модель точек лица на CPU
+                    log.warning("Модель радужки недоступна — модель точек лица выполняется на CPU")
+                    self._landmarks = FaceLandmarks(landmarker_model, "auto")
                 self.method = tr("радужка") + "/" + self._landmarks.backend
                 if self._landmarks.iris is not None and self._landmarks.iris.backend != self._landmarks.backend:
                     self.method += "+" + self._landmarks.iris.backend

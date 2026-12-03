@@ -28,6 +28,12 @@ INPUT = 256
 LANDMARKS_FILE = "face_landmarks_detector.tflite"
 GEOMETRY_FILE = "geometry_pipeline_metadata_landmarks.binarypb"
 CROP_SCALE = 1.5          # сторона вырезки относительно рамки YuNet
+# Опорные точки поворота головы MediaPipe (procrustes_landmark_basis из geometry_pipeline_metadata);
+# включают уголки глаз 33/133/362/263. Модель для DX-M1M выдаёт только их (99 чисел вместо 1434):
+# остальное программе не нужно (глаза уточняет модель радужки), а дообучение с учётом квантования
+# сосредоточено на нужных точках.
+HEAD_POINTS = (4, 6, 10, 33, 54, 67, 117, 119, 121, 127, 129, 132, 133, 136, 143, 147, 198, 205, 263, 284, 297,
+               346, 348, 350, 356, 358, 361, 362, 365, 372, 376, 420, 425)
 PRESENCE_MIN = 0.5        # минимальная уверенность модели, что в вырезке лицо
 
 
@@ -171,11 +177,18 @@ class _Npu:
 
         self.name = "dx-m1m" if backend_of(rknn_path) == DX else "npu"
         self._model = open_model(rknn_path, core)
+        # модель только с опорными точками (без глаз) — глаза обязана дать модель радужки
+        outs = self._model.run([np.zeros((INPUT, INPUT, 3), np.uint8)])
+        self.head_only = not any(o.size == 1434 for o in outs)
 
     def run(self, rgb: np.ndarray) -> Tuple[np.ndarray, float]:
         outs = self._model.run([rgb])  # нормализация 0..255 → 0..1 встроена в модель
-        lm = next(o for o in outs if o.size == 1434)
+        lm = next(o for o in outs if o.size in (1434, 3 * len(HEAD_POINTS)))
         score = next(o for o in outs if o.size == 1 and o is not lm)
+        if lm.size != 1434:          # модель выдаёт только опорные точки — раскладываем по местам
+            full = np.zeros((478, 3), np.float64)
+            full[list(HEAD_POINTS)] = lm.reshape(-1, 3)
+            return full, float(score.ravel()[0])
         return lm.reshape(-1, 3).astype(np.float64), float(score.ravel()[0])
 
 

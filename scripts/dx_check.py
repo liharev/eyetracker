@@ -3,6 +3,7 @@
 
     python3 scripts/dx_check.py            # из папки программы, на ROCK 5T с установленной DX-M1M
     python3 scripts/dx_check.py --landmarks a.dxnn b.dxnn   # сравнить варианты модели точек лица
+    python3 scripts/dx_check.py --gaze лицо.dxnn радужка.dxnn [...] --photos ПАПКА   # взгляд, пары моделей
 
 Нужны исходные модели (python3 -m eyetracker --download-models) и тестовые фото
 (scripts/fetch_test_data.sh). Для каждой модели печатает формат входа/выходов, расхождение с CPU
@@ -95,7 +96,27 @@ def fmt(d: dict) -> str:
             f"лицо потеряно {d['miss']} из {d['n']}, глаза закрыты/открыты не совпали {d['closed']}")
 
 
+def _photos() -> list:
+    """--photos ПАПКА — фото для проверки (лучше — лица, которых не было в обучении), иначе tests/data."""
+    folder = Path(sys.argv[sys.argv.index("--photos") + 1]) if "--photos" in sys.argv else DATA
+    files = sorted(p for p in folder.iterdir() if p.suffix.lower() in (".jpg", ".jpeg", ".png"))
+    return [canvas(img) for img in (cv2.imread(str(p)) for p in files) if img is not None]
+
+
 def main() -> int:
+    if "--gaze" in sys.argv:
+        # --gaze ЛИЦО РАДУЖКА [ЛИЦО РАДУЖКА …] — сравнить пары моделей .dxnn по взгляду
+        args = [a for a in sys.argv[sys.argv.index("--gaze") + 1:] if not a.startswith("--")]
+        if "--photos" in sys.argv:
+            args = [a for a in args if a != sys.argv[sys.argv.index("--photos") + 1]]
+        imgs = _photos()
+        det = FaceDetector(models.find("yunet"), detect_width=320)
+        imgs = [im for im in imgs if det.detect(im).shape[0]]
+        print(f"фото с лицом: {len(imgs)}")
+        for face, iris in zip(args[0::2], args[1::2]):
+            print(Path(face).name, "+", Path(iris).name, "—",
+                  fmt(gaze_report(face, iris, imgs, det, models.find("face_landmarker"), models.find("iris_landmark"))))
+        return 0
     if "--iris" in sys.argv:
         imgs = [canvas(cv2.imread(str(p))) for p in sorted(DATA.glob("*.jpg"))]
         det = FaceDetector(models.find("yunet"), detect_width=320)
