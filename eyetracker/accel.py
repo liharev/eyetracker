@@ -30,14 +30,64 @@ NAMES = {RK: "NPU RK3588", DX: "DX-M1M", CPU: "CPU"}
 
 def open_model(path: Path, core: str = "auto"):
     """Модель для NPU: .dxnn — DX-M1M, .rknn — встроенный NPU. Интерфейс одинаковый:
-    run(images) → список массивов, output_names."""
-    if Path(path).suffix == ".dxnn":
+    run(images) → список массивов, output_names. Если рядом с .dxnn есть хвост (.tail.onnx и
+    .split.json) — смешанная точность: тело на DX-M1M (INT8), хвост на CPU (FP32)."""
+    path = Path(path)
+    if path.suffix == ".dxnn":
+        meta = path.with_suffix(".split.json")
+        if meta.is_file() and path.with_suffix(".tail.onnx").is_file():
+            return SplitModel(path, path.with_suffix(".tail.onnx"), meta)
         from .dxrt import DxModel
 
         return DxModel(path)
     from .npu import RknnModel
 
     return RknnModel(path, core)
+
+
+class SplitModel:
+    """Смешанная точность: основная часть сети на DX-M1M в INT8, последние слои (выходная голова,
+    0,5–8 % вычислений) — на CPU в FP32 через OpenCV DNN. Чувствительные к квантованию слои,
+    которые выдают координаты точек, считаются точно; передаются лишь несколько тысяч чисел."""
+
+    def __init__(self, body_path: Path, tail_path: Path, meta_path: Path):
+        import json
+
+        import cv2
+
+        from .dxrt import DxModel
+
+        self.path = Path(body_path)
+        self.meta = json.loads(Path(meta_path).read_text(encoding="utf-8"))
+        self.body = DxModel(body_path)
+        self.tail = cv2.dnn.readNetFromONNX(str(tail_path))
+        self.output_names = list(self.meta["outputs"])
+        self.input_size = self.body.input_size
+
+    def run(self, images):
+        import numpy as np
+
+        outs = self.body.run(images)
+        names = self.body.output_names if len(self.body.output_names) == len(outs) else self.meta["boundary"]
+        got = {}
+        for name, arr in zip(names, outs):
+            want = tuple(self.meta["shapes"].get(name, arr.shape))
+            a = np.asarray(arr, np.float32)
+            if a.shape != want and a.ndim == 4 and len(want) == 4 and a.shape == (want[0], want[2], want[3], want[1]):
+                a = a.transpose(0, 3, 1, 2)          # NHWC (формат устройства) → NCHW
+            got[name] = np.ascontiguousarray(a.reshape(want))
+        for name in self.meta["tail_inputs"]:
+            self.tail.setInput(got[name], name)
+        tail_out = self.meta["tail_outputs"]
+        for name, arr in zip(tail_out, self.tail.forward(tail_out)):
+            got[name] = arr
+        return [got[n] for n in self.output_names]
+
+    def run_named(self, images) -> dict:
+        return dict(zip(self.output_names, self.run(images)))
+
+    def close(self) -> None:
+        self.body.close()
 
 
 def backend_of(path) -> str:

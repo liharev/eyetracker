@@ -64,7 +64,8 @@ def gaze_report(lm_path, iris_path, imgs, det, task, iris_tflite) -> dict:
     g_cpu = GazeEstimator(task, True, backend="opencv", iris_model=iris_tflite)
     g_dx = GazeEstimator(task, True, backend="npu", rknn_path=Path(lm_path), iris_model=iris_tflite,
                          iris_npu=Path(iris_path) if iris_path else None)
-    d = {"yaw": [], "pitch": [], "head": [], "eye": [], "miss": 0, "n": 0, "closed": 0, "method": g_dx.method}
+    d = {"yaw": [], "pitch": [], "head": [], "eye": [], "miss": 0, "n": 0, "closed": 0, "method": g_dx.method,
+         "cpu_ms": []}
     for img in imgs:
         row0 = det.detect(img)[0]
         for sh, k in JITTER:
@@ -73,7 +74,10 @@ def gaze_report(lm_path, iris_path, imgs, det, task, iris_tflite) -> dict:
             r[1] -= r[3] * (k - 1) / 2
             r[2] *= k
             r[3] *= k
-            sa, sb = g_cpu.estimate(img, r), g_dx.estimate(img, r)
+            sa = g_cpu.estimate(img, r)
+            c0 = time.process_time()
+            sb = g_dx.estimate(img, r)
+            d["cpu_ms"].append((time.process_time() - c0) * 1000)
             d["n"] += 1
             if sa is None or sb is None:
                 d["miss"] += (sa is None) != (sb is None)
@@ -93,7 +97,8 @@ def fmt(d: dict) -> str:
     return (f"{d['method']}: расхождение взгляда yaw медиана {med(d['yaw']):.1f}° / макс {max(d['yaw']):.1f}°, "
             f"pitch {med(d['pitch']):.1f}° / {max(d['pitch']):.1f}° (поворот головы {med(d['head']):.1f}°/"
             f"{max(d['head']):.1f}°, глаза {med(d['eye']):.1f}°/{max(d['eye']):.1f}°); "
-            f"лицо потеряно {d['miss']} из {d['n']}, глаза закрыты/открыты не совпали {d['closed']}")
+            f"лицо потеряно {d['miss']} из {d['n']}, глаза закрыты/открыты не совпали {d['closed']}; "
+            f"CPU на оценку взгляда {med(d['cpu_ms']):.1f} мс")
 
 
 def _photos() -> list:

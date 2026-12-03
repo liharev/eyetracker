@@ -206,6 +206,43 @@ def head_only(m) -> None:
         g.initializer.remove(i)
 
 
+def split_model(src: Path, cut: int, body_path: Path, tail_path: Path) -> list:
+    """Смешанная точность: узлы [0..cut] — «тело» для DX-M1M (INT8), остальные — «хвост» на CPU (FP32).
+    Пограничные тензоры (выходы тела, нужные хвосту) становятся выходами тела и входами хвоста.
+    Возвращает их имена."""
+    import onnx
+    from onnx import helper
+
+    m = onnx.shape_inference.infer_shapes(onnx.load(str(src)))
+    g = m.graph
+    nodes = list(g.node)
+    body, tail = nodes[:cut + 1], nodes[cut + 1:]
+    made = {o for n in body for o in n.output}
+    used_by_tail = [i for n in tail for i in n.input]
+    out_names = [o.name for o in g.output]
+    boundary = list(dict.fromkeys([t for t in used_by_tail if t in made] + [o for o in out_names if o in made]))
+    vi = {v.name: v for v in list(g.value_info) + list(g.output)}
+    init_names = {i.name for i in g.initializer}
+
+    def build(nodes_, inputs, outputs, path):
+        used = {i for n in nodes_ for i in n.input}
+        gg = helper.make_graph(nodes_, path.stem, inputs, outputs,
+                               [i for i in g.initializer if i.name in used])
+        mm = helper.make_model(gg, opset_imports=m.opset_import, ir_version=m.ir_version)
+        onnx.checker.check_model(mm)
+        onnx.save(mm, str(path))
+
+    build(body, list(g.input), [vi[b] for b in boundary], body_path)
+    tail_inputs = [b for b in boundary if b in used_by_tail]
+    tail_outputs = [o.name for o in g.output if o.name not in made]
+    build(tail, [vi[b] for b in tail_inputs], [vi[o] for o in tail_outputs], tail_path)
+    assert not (init_names & set(boundary))
+    shapes = {b: [d.dim_value for d in vi[b].type.tensor_type.shape.dim] for b in boundary}
+    meta = dict(boundary=boundary, tail_inputs=tail_inputs, tail_outputs=tail_outputs, outputs=out_names,
+                shapes=shapes, cut=cut)
+    return meta
+
+
 def _npu_friendly(m) -> None:
     """Эквивалентные замены операций, с которыми компилятор DX-COM справляется плохо:
     * Pad по каналам (дополнение нулевыми каналами перед сложением в остаточном блоке) →

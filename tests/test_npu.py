@@ -466,3 +466,62 @@ def test_head_only_face_model_with_iris(monkeypatch, emulated_dx):
     # без модели радужки глаз взять неоткуда — полная модель точек лица на CPU
     g2 = GazeEstimator(task, True, backend="npu", rknn_path=models.find_dxnn("face_landmarks_256.dxnn"))
     assert "dx-m1m" not in g2.method
+
+
+def test_split_model_mixed_precision(monkeypatch, tmp_path):
+    """Смешанная точность: тело на DX-M1M (здесь — эмуляция через OpenCV), хвост на CPU (OpenCV DNN);
+    результат совпадает с целой моделью, в том числе если DX-RT отдаёт тензор в формате NHWC."""
+    onnx = pytest.importorskip("onnx")
+    import json
+    import sys
+    from onnx import TensorProto, helper, numpy_helper
+    sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "scripts"))
+    import convert_dxnn
+
+    rng = np.random.default_rng(0)
+    w1 = rng.normal(0, 0.1, (6, 3, 3, 3)).astype(np.float32)
+    w2 = rng.normal(0, 0.1, (5, 6, 3, 3)).astype(np.float32)
+    g = helper.make_graph(
+        [helper.make_node("Conv", ["image", "w1"], ["c1"], pads=[1, 1, 1, 1]),
+         helper.make_node("Relu", ["c1"], ["r1"]),
+         helper.make_node("Conv", ["r1", "w2"], ["c2"], strides=[2, 2], pads=[1, 1, 1, 1]),
+         helper.make_node("Reshape", ["c2", "shape"], ["out"])],
+        "m", [helper.make_tensor_value_info("image", TensorProto.FLOAT, [1, 3, 8, 8])],
+        [helper.make_tensor_value_info("out", TensorProto.FLOAT, [1, 80])],
+        [numpy_helper.from_array(w1, "w1"), numpy_helper.from_array(w2, "w2"),
+         numpy_helper.from_array(np.array([1, 80], np.int64), "shape")])
+    full = tmp_path / "m.onnx"
+    onnx.save(helper.make_model(g, opset_imports=[helper.make_opsetid("", 13)]), str(full))
+    body, tail = tmp_path / "m_body.onnx", tmp_path / "m.tail.onnx"
+    meta = convert_dxnn.split_model(full, 1, body, tail)
+    assert meta["boundary"] == ["r1"] and meta["shapes"]["r1"] == [1, 6, 8, 8]
+    (tmp_path / "m.split.json").write_text(json.dumps(meta))
+    (tmp_path / "m.dxnn").write_bytes(b"x")
+
+    class Body:                      # «DX-M1M»: тело модели, вход uint8 HWC
+        nhwc = False
+
+        def __init__(self, path, device_id=0):
+            self.net = cv2.dnn.readNetFromONNX(str(body))
+            self.output_names = ["r1"]
+            self.input_size = 8 * 8 * 3
+
+        def run(self, images):
+            self.net.setInput(images[0].astype(np.float32).transpose(2, 0, 1)[None])
+            out = self.net.forward()
+            return [out.transpose(0, 2, 3, 1) if Body.nhwc else out]
+
+        def close(self):
+            pass
+
+    monkeypatch.setattr(dxrt, "DxModel", Body)
+    model = accel.open_model(tmp_path / "m.dxnn")
+    assert isinstance(model, accel.SplitModel)
+    img = rng.integers(0, 255, (8, 8, 3)).astype(np.uint8)
+    ref_net = cv2.dnn.readNetFromONNX(str(full))
+    ref_net.setInput(img.astype(np.float32).transpose(2, 0, 1)[None])
+    ref = ref_net.forward()
+    for nhwc in (False, True):
+        Body.nhwc = nhwc
+        got = model.run([img])
+        assert model.output_names == ["out"] and np.abs(got[0].reshape(-1) - ref.reshape(-1)).max() < 1e-4
