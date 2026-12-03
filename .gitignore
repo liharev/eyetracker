@@ -11,3 +11,4 @@ models/*
 *.onnx
 *.task
 tests/data/
+!models/dxnn/**/*.tail.onnx
