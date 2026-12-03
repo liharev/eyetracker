@@ -206,8 +206,10 @@ def head_only(m) -> None:
         g.initializer.remove(i)
 
 
-def split_model(src: Path, cut: int, body_path: Path, tail_path: Path) -> list:
+def split_model(src: Path, cut, body_path: Path, tail_path: Path) -> dict:
     """Смешанная точность: узлы [0..cut] — «тело» для DX-M1M (INT8), остальные — «хвост» на CPU (FP32).
+    cut — номер узла или множество номеров узлов хвоста (у модели с несколькими ветвями — концы
+    каждой ветви).
     Пограничные тензоры (выходы тела, нужные хвосту) становятся выходами тела и входами хвоста.
     Возвращает их имена."""
     import onnx
@@ -216,8 +218,14 @@ def split_model(src: Path, cut: int, body_path: Path, tail_path: Path) -> list:
     m = onnx.shape_inference.infer_shapes(onnx.load(str(src)))
     g = m.graph
     nodes = list(g.node)
-    body, tail = nodes[:cut + 1], nodes[cut + 1:]
+    tail_idx = set(range(cut + 1, len(nodes))) if isinstance(cut, int) else set(cut)
+    body = [n for i, n in enumerate(nodes) if i not in tail_idx]
+    tail = [n for i, n in enumerate(nodes) if i in tail_idx]
     made = {o for n in body for o in n.output}
+    made_tail = {o for n in tail for o in n.output}
+    bad = [n.name for n in body if made_tail & set(n.input)]
+    if bad:
+        raise ValueError(f"узлы тела зависят от хвоста: {bad[:3]}")
     used_by_tail = [i for n in tail for i in n.input]
     out_names = [o.name for o in g.output]
     boundary = list(dict.fromkeys([t for t in used_by_tail if t in made] + [o for o in out_names if o in made]))
@@ -239,7 +247,7 @@ def split_model(src: Path, cut: int, body_path: Path, tail_path: Path) -> list:
     assert not (init_names & set(boundary))
     shapes = {b: [d.dim_value for d in vi[b].type.tensor_type.shape.dim] for b in boundary}
     meta = dict(boundary=boundary, tail_inputs=tail_inputs, tail_outputs=tail_outputs, outputs=out_names,
-                shapes=shapes, cut=cut)
+                shapes=shapes, cut=cut if isinstance(cut, int) else sorted(tail_idx))
     return meta
 
 

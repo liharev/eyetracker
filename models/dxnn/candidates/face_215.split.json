@@ -1,0 +1,25 @@
+{
+ "boundary": [
+  "model_5/model_4/model_3/add_89/add"
+ ],
+ "tail_inputs": [
+  "model_5/model_4/model_3/add_89/add"
+ ],
+ "tail_outputs": [
+  "Identity",
+  "Identity_1"
+ ],
+ "outputs": [
+  "Identity",
+  "Identity_1"
+ ],
+ "shapes": {
+  "model_5/model_4/model_3/add_89/add": [
+   1,
+   128,
+   2,
+   2
+  ]
+ },
+ "cut": 215
+}

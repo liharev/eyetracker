@@ -1,0 +1,33 @@
+{
+ "boundary": [
+  "p_re_lu_18",
+  "max_pooling2d_1"
+ ],
+ "tail_inputs": [
+  "p_re_lu_18",
+  "max_pooling2d_1"
+ ],
+ "tail_outputs": [
+  "output_eyes_contours_and_brows",
+  "output_iris"
+ ],
+ "outputs": [
+  "output_eyes_contours_and_brows",
+  "output_iris"
+ ],
+ "shapes": {
+  "p_re_lu_18": [
+   1,
+   128,
+   16,
+   16
+  ],
+  "max_pooling2d_1": [
+   1,
+   128,
+   8,
+   8
+  ]
+ },
+ "cut": 60
+}

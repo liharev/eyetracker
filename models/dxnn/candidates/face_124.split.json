@@ -1,0 +1,33 @@
+{
+ "boundary": [
+  "model_5/model_4/model_3/p_re_lu_164/add;model_5/model_4/model_3/p_re_lu_164/Relu;model_5/model_4/model_3/p_re_lu_164/Neg_1;model_5/model_4/model_3/p_re_lu_164/Relu_1;model_5/model_4/model_3/p_re_lu_164/mul1",
+  "model_5/model_4/model_3/max_pooling2d_24/MaxPool"
+ ],
+ "tail_inputs": [
+  "model_5/model_4/model_3/p_re_lu_164/add;model_5/model_4/model_3/p_re_lu_164/Relu;model_5/model_4/model_3/p_re_lu_164/Neg_1;model_5/model_4/model_3/p_re_lu_164/Relu_1;model_5/model_4/model_3/p_re_lu_164/mul1",
+  "model_5/model_4/model_3/max_pooling2d_24/MaxPool"
+ ],
+ "tail_outputs": [
+  "Identity",
+  "Identity_1"
+ ],
+ "outputs": [
+  "Identity",
+  "Identity_1"
+ ],
+ "shapes": {
+  "model_5/model_4/model_3/p_re_lu_164/add;model_5/model_4/model_3/p_re_lu_164/Relu;model_5/model_4/model_3/p_re_lu_164/Neg_1;model_5/model_4/model_3/p_re_lu_164/Relu_1;model_5/model_4/model_3/p_re_lu_164/mul1": [
+   1,
+   128,
+   16,
+   16
+  ],
+  "model_5/model_4/model_3/max_pooling2d_24/MaxPool": [
+   1,
+   128,
+   8,
+   8
+  ]
+ },
+ "cut": 124
+}
