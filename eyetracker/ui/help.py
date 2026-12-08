@@ -1,4 +1,4 @@
-"""Вкладка «Помощь»: описание каждого параметра настроек, поиск, подсказки и F1."""
+"""Справка: описание каждого параметра настроек, поиск, всплывающие подсказки, F1 и кнопка «Справка»."""
 from __future__ import annotations
 
 import html
@@ -7,7 +7,8 @@ from typing import Dict, List, Optional
 from ..config import Config
 from ..help_content import SECTIONS, HelpItem
 from ..i18n import app_name, language, tr
-from ..qt import Qt, QtWidgets
+from ..qt import Qt, QtGui, QtWidgets
+from . import kde
 
 
 # ---------------------------------------------------------------- тексты
@@ -36,12 +37,20 @@ def default_value(item: HelpItem) -> Optional[str]:
     return obj if obj else tr("не задано")
 
 
+def _muted() -> str:
+    """Цвет второстепенного текста из палитры (а не заданный в коде)."""
+    app = QtWidgets.QApplication.instance()
+    if app is None:
+        return "gray"
+    return app.palette().color(QtGui.QPalette.ColorGroup.Disabled, QtGui.QPalette.ColorRole.WindowText).name()
+
+
 def item_html(item: HelpItem, level: int = 3) -> str:
     out = [f"<h{level}>{html.escape(item_title(item))}</h{level}>",
            f"<p>{html.escape(item_description(item))}</p>"]
     d = default_value(item)
     if d is not None:
-        out.append(f"<p style='color:#666'><i>{html.escape(tr('По умолчанию: {value}', value=d))}</i></p>")
+        out.append(f"<p style='color:{_muted()}'>{html.escape(tr('По умолчанию: {value}', value=d))}</p>")
     return "\n".join(out)
 
 
@@ -50,22 +59,25 @@ def item_tooltip(item: HelpItem) -> str:
     d = default_value(item)
     tip = f"<b>{html.escape(item_title(item))}</b><br>{html.escape(item_description(item))}"
     if d is not None:
-        tip += f"<br><i>{html.escape(tr('По умолчанию: {value}', value=d))}</i>"
-    return f"<div style='max-width:420px'>{tip}</div>"
+        tip += f"<br>{html.escape(tr('По умолчанию: {value}', value=d))}"
+    return f"<div style='max-width:450px'>{tip}</div>"
 
 
 def section_intro(sec) -> str:
     return sec[2] if language() == "en" else sec[1]
 
 
-# ---------------------------------------------------------------- вкладка
+# ---------------------------------------------------------------- окно справки
 class HelpTab(QtWidgets.QWidget):
     def __init__(self, parent=None):
         super().__init__(parent)
         lay = QtWidgets.QVBoxLayout(self)
+        lay.setContentsMargins(0, 0, 0, 0)
+        lay.setSpacing(kde.LARGE)
         self.search = QtWidgets.QLineEdit()
-        self.search.setPlaceholderText(tr("Поиск по настройкам…"))
+        self.search.setPlaceholderText(tr("Искать"))
         self.search.setClearButtonEnabled(True)
+        self.search.addAction(kde.icon("search", "edit-find"), QtWidgets.QLineEdit.ActionPosition.LeadingPosition)
         lay.addWidget(self.search)
         split = QtWidgets.QSplitter(Qt.Orientation.Horizontal)
         self.tree = QtWidgets.QTreeWidget()
@@ -95,10 +107,10 @@ class HelpTab(QtWidgets.QWidget):
         self._overview()
 
     def _overview(self) -> None:
-        intro = tr("Выберите раздел или параметр слева либо воспользуйтесь поиском. Подсказка по любому "
-                   "параметру появляется и при наведении на него мыши, а клавиша F1 открывает справку по "
-                   "текущей вкладке.")
-        parts = [f"<h2>{html.escape(tr('Помощь'))} — {html.escape(app_name())}</h2>",
+        intro = tr("Выберите раздел или параметр слева либо воспользуйтесь поиском. Подсказка по параметру "
+                   "появляется и при наведении на него указателя, а клавиша F1 и кнопка «Справка» открывают "
+                   "раздел о текущей странице.")
+        parts = [f"<h2>{html.escape(app_name())}</h2>",
                  f"<p>{html.escape(intro)}</p><ul>"]
         for sec in SECTIONS:
             parts.append(f"<li><b>{html.escape(tr(sec[0]))}</b> — {html.escape(section_intro(sec))}</li>")
@@ -150,6 +162,27 @@ class HelpTab(QtWidgets.QWidget):
             self.search.clear()
             top.setExpanded(True)
             self.tree.setCurrentItem(top)
+
+
+class HelpWindow(QtWidgets.QDialog):
+    """Отдельное окно справки: не мешает работать с настройками."""
+
+    def __init__(self, parent=None):
+        super().__init__(parent)
+        self.setWindowTitle(tr("Справка"))
+        self.setWindowFlag(Qt.WindowType.WindowMinMaxButtonsHint, True)
+        lay = QtWidgets.QVBoxLayout(self)
+        lay.setContentsMargins(kde.LARGE, kde.LARGE, kde.LARGE, kde.LARGE)
+        self.tab = HelpTab(self)
+        lay.addWidget(self.tab, 1)
+        box = QtWidgets.QDialogButtonBox(QtWidgets.QDialogButtonBox.StandardButton.Close)
+        box.rejected.connect(self.close)
+        lay.addWidget(box)
+        g = kde.grid_unit()
+        self.resize(g * 46, g * 34)
+
+    def show_section(self, key: str) -> None:
+        self.tab.show_section(key)
 
 
 def apply_tooltips(dialog) -> List[str]:

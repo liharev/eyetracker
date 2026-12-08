@@ -7,6 +7,7 @@ from typing import Dict, List, Optional, Tuple
 from ..i18n import tr
 from ..qt import Qt, QtCore, QtGui, QtWidgets, Signal
 from ..vision.gaze import GazeZone
+from . import kde
 
 # Доли ширины/высоты экрана
 POINTS = [(0.5, 0.5), (0.06, 0.06), (0.94, 0.06), (0.94, 0.94), (0.06, 0.94)]
@@ -130,15 +131,15 @@ class CalibrationWindow(QtWidgets.QWidget):
     def paintEvent(self, ev):  # noqa: N802
         p = QtGui.QPainter(self)
         p.setRenderHint(QtGui.QPainter.RenderHint.Antialiasing)
-        p.fillRect(self.rect(), QtGui.QColor("#101418"))
-        p.setPen(QtGui.QColor("#dddddd"))
+        pal = self.palette()
+        p.fillRect(self.rect(), pal.color(QtGui.QPalette.ColorRole.Window))
+        p.setPen(pal.color(QtGui.QPalette.ColorRole.WindowText))
         f = p.font()
         f.setPixelSize(max(18, self.height() // 40))
         p.setFont(f)
         if self.phase == "intro":
-            text = tr("Калибровка взгляда\n\nСядьте в обычное рабочее положение.\n"
-                      "Смотрите на появляющиеся точки (только глазами и головой — как при работе).\n"
-                      "Esc — отмена.")
+            text = tr("Калибровка взгляда\n\nСядьте в обычное рабочее положение и смотрите на появляющиеся "
+                      "точки — так же, как при работе.\nЧтобы отменить калибровку, нажмите Esc.")
             if self.title:
                 text = self.title + "\n\n" + text
             p.drawText(self.rect(), Qt.AlignmentFlag.AlignCenter, text)
@@ -148,11 +149,13 @@ class CalibrationWindow(QtWidgets.QWidget):
             c = QtCore.QPointF(fx * self.width(), fy * self.height())
             r = max(14, self.height() // 45)
             p.setPen(Qt.PenStyle.NoPen)
-            p.setBrush(QtGui.QColor("#ff3b30" if self.phase == "collect" else "#ffcc00"))
+            # жёлто-оранжевая — «приготовьтесь», цвет выделения — «смотрите сюда»
+            p.setBrush(pal.color(QtGui.QPalette.ColorRole.Highlight) if self.phase == "collect"
+                       else kde.scheme_color("neutral"))
             p.drawEllipse(c, r, r)
-            p.setBrush(QtGui.QColor("white"))
+            p.setBrush(pal.color(QtGui.QPalette.ColorRole.Base))
             p.drawEllipse(c, r / 3, r / 3)
-            p.setPen(QtGui.QColor("#888888"))
+            p.setPen(kde.inactive_text(self))
             p.drawText(self.rect().adjusted(0, 0, 0, -40), Qt.AlignmentFlag.AlignHCenter | Qt.AlignmentFlag.AlignBottom,
                        tr("Точка {i} из {n}", i=self.idx + 1, n=len(POINTS)))
 

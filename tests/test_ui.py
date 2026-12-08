@@ -1,0 +1,108 @@
+"""Окно программы (по руководству KDE): строится, у каждой страницы есть справка, у параметров — подсказки."""
+import os
+import time
+from pathlib import Path
+
+import numpy as np
+import pytest
+
+os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
+
+from eyetracker import i18n, monitors as mon  # noqa: E402
+from eyetracker.config import Config  # noqa: E402
+from eyetracker.engine import EngineStatus  # noqa: E402
+from eyetracker.help_content import SECTIONS  # noqa: E402
+
+
+class _Engine:
+    def __init__(self):
+        self.status = EngineStatus(state="running", faces=1, authorized=("A",), on_screen=True, fps=5)
+        self.preview_enabled = False
+        self.detector = None
+        self.active_backend = "rk"
+        self._sets = {}
+        self.npu_error = self.dx_error = ""
+        self.cfg = Config()
+
+    def get_preview(self):
+        return np.zeros((48, 64, 3), np.uint8)
+
+    def latest_gaze(self):
+        return None
+
+
+class _App:
+    def __init__(self):
+        self.cfg = Config()
+        self.engine = _Engine()
+        self.db = type("Db", (), {"persons": lambda s: [], "photo_path": lambda s, p: Path("/x"),
+                                  "get": lambda s, p: None})()
+        self.store = type("Store", (), {"query": lambda s, limit=0, category=None: []})()
+        self.scheduler = type("Sched", (), {"next_run": None})()
+        self.mailer = type("Mailer", (), {"last_error": "", "_queue": type("Q", (), {"qsize": staticmethod(lambda: 0)})})()
+        self.sound = type("Sound", (), {"stop": lambda s: None, "looping": False})()
+        self.monitors = mon.resolve(self.cfg, [mon.ScreenInfo("k", "HDMI-1", "Monitor", 1920, 1080, 0, 0, True)])
+        self.paused = []
+
+    def refresh_gaze_outputs(self):
+        pass
+
+    def publish_system(self, *a, **k):
+        pass
+
+    def pause(self, minutes):
+        self.paused.append(minutes)
+
+
+@pytest.fixture
+def qapp():
+    from eyetracker.qt import QtWidgets
+    return QtWidgets.QApplication.instance() or QtWidgets.QApplication(["test"])
+
+
+@pytest.mark.parametrize("lang", ["ru", "en"])
+def test_settings_window(qapp, lang):
+    from eyetracker.ui import kde
+    from eyetracker.ui.help import apply_tooltips
+    from eyetracker.ui.settings import PAGE_TITLES, SettingsDialog
+    i18n.set_language(lang)
+    try:
+        app = _App()
+        dlg = SettingsDialog(app, page="general")
+        assert dlg.current_page() == "general"
+        # каждая страница — раздел справки с тем же названием
+        assert set(PAGE_TITLES.values()) == {s[0] for s in SECTIONS}
+        assert apply_tooltips(dlg) == []
+        for key in PAGE_TITLES:
+            dlg.show_page(key)
+            qapp.processEvents()
+            assert dlg.windowTitle() == i18n.tr(PAGE_TITLES[key])
+        # пустой список лиц — заглушка и предупреждение на странице «Состояние»
+        assert dlg.faces_stack.currentIndex() == 1
+        dlg.show_page("status")
+        dlg._tick()
+        assert dlg.state_msg.kind == kde.MessageWidget.WARNING
+        # ошибка в настройках — встроенное сообщение на нужной странице, окно не закрывается
+        dlg.sched_mode.setCurrentIndex(dlg.sched_mode.findData("daily"))
+        dlg.sched_times.setText("")
+        assert dlg._apply() is False
+        assert dlg.current_page() == "notify" and dlg.pages["notify"].message.kind == kde.MessageWidget.ERROR
+        # мигание не раньше красной рамки — ошибку нельзя ввести
+        dlg.t1.setValue(20)
+        assert dlg.t2.minimum() == 20 and dlg.t2.value() >= 20
+        dlg._pause(15)
+        assert app.paused == [15]
+        dlg.done(0)
+    finally:
+        i18n.set_language("ru")
+
+
+def test_message_widget_and_colors(qapp):
+    from eyetracker.ui import kde
+    w = kde.MessageWidget()
+    w.show_message(kde.MessageWidget.ERROR, "x", [("Fix", "document-edit", lambda: None)])
+    assert w.isVisibleTo(None) or not w.isHidden()
+    assert w.text() == "x" and w.kind == kde.MessageWidget.ERROR
+    assert kde.scheme_color("negative").isValid() and kde.level_color(0) != kde.level_color(2)
+    t0 = time.monotonic()
+    assert kde.grid_unit() >= 16 and time.monotonic() - t0 < 1

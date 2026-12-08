@@ -3,6 +3,8 @@ from __future__ import annotations
 
 import getpass
 import logging
+import shutil
+import subprocess
 import time
 from typing import Optional
 
@@ -17,6 +19,7 @@ from .overlay import BorderOverlay
 from .i18n import app_name, tr
 from .policy import GazeStage, stage_text
 from .qt import QT_API, QtCore, QtGui, QtNetwork, QtWidgets, Signal, exec_
+from .ui import kde
 from .ui.login import LoginDialog, SetCredentialsDialog, run_dialog
 from .vision.recognizer import FaceDatabase
 
@@ -76,9 +79,9 @@ class TrayApp(QtCore.QObject):
         self._build_menu()
         self.tray.activated.connect(self._on_tray_activated)
         if not QtWidgets.QSystemTrayIcon.isSystemTrayAvailable():
-            log.warning("Системный трей недоступен: настройки можно открыть командой "
-                        "«python3 -m eyetracker --settings»")
-        self.tray.show()
+            log.warning("Системный трей недоступен: окно программы открывается из меню приложений "
+                        "или командой «python3 -m eyetracker --settings»")
+        self._update_tray_visibility()
 
         self._housekeeping = QtCore.QTimer(self)
         self._housekeeping.timeout.connect(self._daily)
@@ -160,10 +163,12 @@ class TrayApp(QtCore.QObject):
                              "около 15 секунд на монитор.", n=len(enabled))
         if res.suspended:
             text += "\n\n" + tr("Пока калибровка не выполнена, контроль взгляда приостановлен.")
-        box = QtWidgets.QMessageBox(QtWidgets.QMessageBox.Icon.Question, tr("{app} — мониторы", app=app_name()), text)
+        box = QtWidgets.QMessageBox(QtWidgets.QMessageBox.Icon.Question, tr("Калибровать мониторы"), text)
         box.setWindowFlag(QtCore.Qt.WindowType.WindowStaysOnTopHint, True)
-        go = box.addButton(tr("Калибровать сейчас"), QtWidgets.QMessageBox.ButtonRole.AcceptRole)
-        box.addButton(tr("Позже"), QtWidgets.QMessageBox.ButtonRole.RejectRole)
+        go = box.addButton(tr("Калибровать"), QtWidgets.QMessageBox.ButtonRole.AcceptRole)
+        go.setIcon(kde.icon("crosshairs", "view-visible"))
+        later = box.addButton(tr("Позже"), QtWidgets.QMessageBox.ButtonRole.RejectRole)
+        later.setIcon(kde.icon("chronometer", "appointment-soon"))
         box.setAttribute(QtCore.Qt.WidgetAttribute.WA_DeleteOnClose, True)
 
         def answered(*_):
@@ -177,8 +182,6 @@ class TrayApp(QtCore.QObject):
         box.show()
         box.raise_()
         box.activateWindow()
-        if self.tray.supportsMessages():
-            self.tray.showMessage(app_name(), tr("Изменилась конфигурация мониторов — нужна калибровка взгляда"))
 
     def start_calibration(self, keys=None, on_done=None, margin: Optional[float] = None) -> bool:
         """Калибровка включённых мониторов (или указанных keys) по очереди.
@@ -211,8 +214,7 @@ class TrayApp(QtCore.QObject):
     def _calibration_done(self, results, error, targets) -> None:
         if results is None:
             log.warning("Калибровка не выполнена: %s", error)
-            if self.tray.supportsMessages():
-                self.tray.showMessage(app_name(), error or tr("Калибровка не выполнена"))
+            self.notify(tr("Калибровка не выполнена"), error or "")
             if self.monitors.suspended:
                 self._remind.start()
             return
@@ -254,6 +256,7 @@ class TrayApp(QtCore.QObject):
             self._last_icon_key = None
         if old.general.tray_icon_color != self.cfg.general.tray_icon_color:
             self._apply_icon_theme(force=True)
+        self._update_tray_visibility()
         self.engine.apply_config(self.cfg)
         self.dispatcher.set_config(self.cfg)
         self.mailer.set_config(self.cfg.email)
@@ -315,14 +318,16 @@ class TrayApp(QtCore.QObject):
         self._status_action = menu.addAction(tr("Запуск…"))
         self._status_action.setEnabled(False)
         menu.addSeparator()
-        menu.addAction(tr("Настройки…"), self.open_settings)
-        pause_menu = menu.addMenu(tr("Приостановить контроль"))
+        kde.menu_action(menu, tr("Открыть окно программы…"), "configure", self.open_settings)
+        pause_menu = menu.addMenu(kde.icon("media-playback-pause"), tr("Приостановить контроль"))
         for minutes in (5, 15, 30, 60):
-            pause_menu.addAction(tr("на {n} мин", n=minutes), lambda m=minutes: self._pause(m))
-        self._resume_action = menu.addAction(tr("Возобновить контроль"), self._resume)
+            kde.menu_action(pause_menu, tr("На {n} мин", n=minutes), "chronometer",
+                            lambda m=minutes: self._pause(m))
+        self._resume_action = kde.menu_action(menu, tr("Возобновить контроль"), "media-playback-start",
+                                              self.resume)
         self._resume_action.setVisible(self.engine.paused)
         menu.addSeparator()
-        menu.addAction(tr("Выход"), self._quit)
+        kde.menu_action(menu, tr("Завершить работу…"), "application-exit", self._quit)
         old = getattr(self, "_menu", None)
         self._menu = menu
         if hasattr(self, "tray"):
@@ -331,8 +336,38 @@ class TrayApp(QtCore.QObject):
             old.deleteLater()
 
     def _on_tray_activated(self, reason) -> None:
-        if reason == QtWidgets.QSystemTrayIcon.ActivationReason.DoubleClick:
+        # щелчок по значку открывает окно программы (как у других значков в системном лотке KDE)
+        if reason in (QtWidgets.QSystemTrayIcon.ActivationReason.Trigger,
+                      QtWidgets.QSystemTrayIcon.ActivationReason.DoubleClick):
             self.open_settings()
+
+    def _update_tray_visibility(self, key: Optional[str] = None) -> None:
+        """Руководство KDE: значок в лотке — только когда есть необычное состояние (если не выбрано «всегда")."""
+        key = key or self._last_icon_key or "idle"
+        want = self.cfg.general.tray_icon == "always" or key in ("alert", "paused", "error")
+        if want != self.tray.isVisible():
+            self.tray.setVisible(want)
+
+    def notify(self, title: str, text: str = "") -> None:
+        """Системное уведомление через службу уведомлений рабочего стола (notify-send или gdbus);
+        если её нет — всплывающее сообщение значка в лотке."""
+        icon = autostart.icon_ref(self._black)
+        cmd = None
+        if shutil.which("notify-send"):
+            cmd = ["notify-send", "-a", app_name(), "-i", icon, title, text]
+        elif shutil.which("gdbus"):
+            cmd = ["gdbus", "call", "--session", "--dest", "org.freedesktop.Notifications",
+                   "--object-path", "/org/freedesktop/Notifications",
+                   "--method", "org.freedesktop.Notifications.Notify",
+                   app_name(), "0", icon, title, text, "[]", "{}", "-1"]
+        if cmd is not None:
+            try:
+                subprocess.Popen(cmd, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+                return
+            except OSError as exc:
+                log.debug("Уведомление не отправлено: %s", exc)
+        if self.tray.isVisible() and self.tray.supportsMessages():
+            self.tray.showMessage(title, text)
 
     def _authorize(self, purpose: str) -> bool:
         if self._busy_dialog:
@@ -359,17 +394,17 @@ class TrayApp(QtCore.QObject):
         finally:
             self._busy_dialog = False
 
-    def open_settings(self, tab: int = 0, authorized: bool = False) -> None:
+    def open_settings(self, page: str = "status", authorized: bool = False) -> None:
         if self._settings is not None:
             self._settings.show()
             self._settings.raise_()
             self._settings.activateWindow()
             return
-        if not authorized and not self._authorize(tr("Вход в настройки")):
+        if not authorized and not self._authorize(tr("Открыть окно программы")):
             return
         from .ui.settings import SettingsDialog
 
-        self._settings = SettingsDialog(self, tab=tab)
+        self._settings = SettingsDialog(self, page=page if isinstance(page, str) else "status")
         self._settings.finished.connect(self._settings_closed)
         self._settings.show()
         self._settings.raise_()
@@ -380,27 +415,33 @@ class TrayApp(QtCore.QObject):
             self._settings.deleteLater()
         self._settings = None
 
-    def reopen_settings(self, tab: int = 0) -> None:
-        """Пересоздать окно настроек (после смены языка) без повторного ввода пароля."""
+    def reopen_settings(self, page: str = "status") -> None:
+        """Пересоздать окно (после смены языка) без повторного ввода пароля."""
         if self._settings is not None:
             dlg, self._settings = self._settings, None
             dlg.finished.disconnect(self._settings_closed)
             dlg.close()
             dlg.deleteLater()
-        self.open_settings(tab, authorized=True)
+        self.open_settings(page, authorized=True)
 
     def _pause(self, minutes: int) -> None:
-        if self._authorize(tr("Приостановка контроля на {n} мин", n=minutes)):
-            self.engine.pause(minutes * 60)
-            self.publish_system("paused", tr("Контроль приостановлен на {n} мин", n=minutes))
+        if self._authorize(tr("Приостановить контроль на {n} мин", n=minutes)):
+            self.pause(minutes)
 
-    def _resume(self) -> None:
+    def pause(self, minutes: int) -> None:
+        self.engine.pause(minutes * 60)
+        self.publish_system("paused", tr("Контроль приостановлен на {n} мин", n=minutes))
+
+    def resume(self) -> None:
         self.engine.resume()
         self.publish_system("resumed", tr("Контроль возобновлён"))
 
     def _quit(self) -> None:
-        if self._authorize(tr("Выход из программы")):
-            self.qapp.quit()
+        if self._authorize(tr("Завершить работу программы")):
+            self.quit_now()
+
+    def quit_now(self) -> None:
+        self.qapp.quit()
 
     def _on_ipc(self) -> None:
         conn = self._server.nextPendingConnection()
@@ -460,6 +501,7 @@ class TrayApp(QtCore.QObject):
         if key != self._last_icon_key:
             self.tray.setIcon(self._icons[key])
             self._last_icon_key = key
+            self._update_tray_visibility(key)
             if key == "alert":
                 self._blink_on = True
                 self._blink.start()
@@ -541,6 +583,7 @@ def run(allow_download: bool = True, open_settings: bool = False) -> int:
     qapp = QtWidgets.QApplication.instance() or QtWidgets.QApplication([app_name()])
     qapp.setApplicationName(APP_ID)
     qapp.setQuitOnLastWindowClosed(False)
+    kde.init_icon_theme()
     qapp.setWindowIcon(icons.app_icon(theme.use_black_icons(cfg.general.tray_icon_color)))
     if hasattr(qapp, "setDesktopFileName"):
         qapp.setDesktopFileName(autostart.MENU_FILE[:-len(".desktop")])  # связь окон с пунктом меню

@@ -8,8 +8,7 @@ from .. import accel
 from ..i18n import tr
 from ..qt import Qt, QtCore, QtGui, QtWidgets
 from ..sysmon import CoreInfo, SystemMonitor, level
-
-COLORS = ("#2e9d3a", "#e0a000", "#d42020")   # норма / повышенная / высокая
+from . import kde
 
 
 def level_name(lvl: int) -> str:
@@ -36,12 +35,14 @@ class Gauge(QtWidgets.QWidget):
         r = QtCore.QRectF(self.rect()).adjusted(1, 3, -1, -3)
         pal = self.palette()
         p.setPen(Qt.PenStyle.NoPen)
-        p.setBrush(pal.color(QtGui.QPalette.ColorRole.Mid).lighter(150))
+        p.setPen(QtGui.QPen(pal.color(QtGui.QPalette.ColorRole.Mid), 1))
+        p.setBrush(pal.color(QtGui.QPalette.ColorRole.Button))
         p.drawRoundedRect(r, 4, 4)
+        p.setPen(Qt.PenStyle.NoPen)
         fill = QtCore.QRectF(r.left(), r.top(), max(6.0, r.width() * self._frac) if self._frac > 0 else 0,
                              r.height())
         if self._frac > 0:
-            p.setBrush(QtGui.QColor(COLORS[self._lvl]))
+            p.setBrush(kde.level_color(self._lvl))
             p.drawRoundedRect(fill, 4, 4)
         f = p.font()
         f.setBold(True)
@@ -56,7 +57,7 @@ class Gauge(QtWidgets.QWidget):
         p.restore()
         if self._frac > 0:
             p.setClipRect(fill)
-            p.setPen(QtGui.QColor("white"))
+            p.setPen(pal.color(QtGui.QPalette.ColorRole.HighlightedText))
             p.drawText(text_rect, align, self._text)
         p.end()
 
@@ -99,7 +100,7 @@ class Sparkline(QtWidgets.QWidget):
             area = QtGui.QPainterPath(path)
             area.lineTo(pts[-1].x(), r.bottom())
             area.lineTo(pts[0].x(), r.bottom())
-            color = QtGui.QColor(COLORS[self._lvl])
+            color = kde.level_color(self._lvl)
             fill = QtGui.QColor(color)
             fill.setAlpha(60)
             p.setPen(Qt.PenStyle.NoPen)
@@ -144,11 +145,11 @@ class CoreBars(QtWidgets.QWidget):
             bw = w - 6
             back = QtCore.QRectF(x, 2, bw, h - 2)
             p.setPen(QtGui.QPen(pal.color(QtGui.QPalette.ColorRole.Highlight), 2) if c.allowed else Qt.PenStyle.NoPen)
-            p.setBrush(pal.color(QtGui.QPalette.ColorRole.Mid).lighter(150))
+            p.setBrush(pal.color(QtGui.QPalette.ColorRole.Button))
             p.drawRoundedRect(back, 3, 3)
             fh = (h - 4) * min(1.0, c.load / 100.0)
             p.setPen(Qt.PenStyle.NoPen)
-            p.setBrush(QtGui.QColor(COLORS[level("core", c.load)]))
+            p.setBrush(kde.level_color(level("core", c.load)))
             p.drawRoundedRect(QtCore.QRectF(x + 2, h - fh, bw - 4, fh), 2, 2)
             p.setPen(pal.color(QtGui.QPalette.ColorRole.Text))
             f = p.font()
@@ -160,10 +161,13 @@ class CoreBars(QtWidgets.QWidget):
         p.end()
 
 
-def _group(title: str):
-    box = QtWidgets.QGroupBox(title)
+def _group(title: str, first: bool = False):
+    """Раздел страницы: заголовок и форма (без рамки вокруг — так устроены страницы KDE)."""
+    box = QtWidgets.QWidget()
     form = QtWidgets.QFormLayout(box)
+    form.setContentsMargins(0, 0, 0, 0)
     form.setFieldGrowthPolicy(QtWidgets.QFormLayout.FieldGrowthPolicy.AllNonFixedFieldsGrow)
+    kde.add_section(form, title, first=first)
     return box, form
 
 
@@ -173,50 +177,48 @@ class DiagnosticsTab(QtWidgets.QWidget):
         self.app = app
         self.mon = SystemMonitor()
         v = QtWidgets.QVBoxLayout(self)
+        v.setContentsMargins(0, 0, 0, 0)
 
-        self.summary = QtWidgets.QLabel()
-        self.summary.setWordWrap(True)
+        self.summary = kde.MessageWidget(closable=False)
         v.addWidget(self.summary)
+        v.addWidget(kde.explanation(tr("Цвет шкалы: зелёный — норма, оранжевый — повышенная нагрузка, красный — "
+                                       "высокая. Данные обновляются раз в секунду, пока открыта эта страница.")))
 
-        box, f = _group(tr("Процессор (CPU)"))
+        box, f = _group(tr("Процессор"), first=True)
         self.cpu_prog, self.cpu_sys = Gauge(), Gauge()
         self.cpu_hist = Sparkline()
         self.cores = CoreBars()
-        self.cpu_info = QtWidgets.QLabel()
+        self.cpu_info = kde.value_label()
         f.addRow(tr("Программа:"), self.cpu_prog)
         f.addRow(tr("Вся система:"), self.cpu_sys)
-        f.addRow(tr("Программа, 2 мин:"), self.cpu_hist)
+        f.addRow(tr("Программа за 2 мин:"), self.cpu_hist)
         f.addRow(tr("Ядра:"), self.cores)
         f.addRow("", self.cpu_info)
         v.addWidget(box)
 
         box, f = _group(tr("Встроенный нейропроцессор (NPU RK3588)"))
-        self.npu_state = QtWidgets.QLabel()
-        self.npu_state.setWordWrap(True)
+        self.npu_state = kde.value_label()
         self.npu_prog = Gauge()
         self.npu_hist = Sparkline()
         self.npu_sys = Gauge()
         self.npu_sys_label = QtWidgets.QLabel(tr("Загрузка NPU другими программами:"))
-        self.npu_info = QtWidgets.QLabel()
-        self.npu_info.setWordWrap(True)
+        self.npu_info = kde.value_label()
         f.addRow(tr("Состояние:"), self.npu_state)
         f.addRow(tr("Занятость NPU программой:"), self.npu_prog)
-        f.addRow(tr("Программа, 2 мин:"), self.npu_hist)
+        f.addRow(tr("Программа за 2 мин:"), self.npu_hist)
         f.addRow(self.npu_sys_label, self.npu_sys)
         f.addRow("", self.npu_info)
         v.addWidget(box)
 
         box, f = _group(tr("Ускоритель DEEPX DX-M1M"))
         self.dx_box = box
-        self.dx_state = QtWidgets.QLabel()
-        self.dx_state.setWordWrap(True)
+        self.dx_state = kde.value_label()
         self.dx_load, self.dx_temp, self.dx_prog = Gauge(), Gauge(), Gauge()
         self.dx_hist = Sparkline()
-        self.dx_info = QtWidgets.QLabel()
-        self.dx_info.setWordWrap(True)
+        self.dx_info = kde.value_label()
         f.addRow(tr("Состояние:"), self.dx_state)
         self.dx_rows = []
-        for label, w in ((tr("Загрузка ядер NPU:"), self.dx_load), (tr("Загрузка, 2 мин:"), self.dx_hist),
+        for label, w in ((tr("Загрузка ядер NPU:"), self.dx_load), (tr("Загрузка за 2 мин:"), self.dx_hist),
                          (tr("Температура:"), self.dx_temp), (tr("Занятость программой:"), self.dx_prog),
                          ("", self.dx_info)):
             lab = QtWidgets.QLabel(label)
@@ -224,7 +226,7 @@ class DiagnosticsTab(QtWidgets.QWidget):
             self.dx_rows.append((lab, w))
         v.addWidget(box)
 
-        box, f = _group(tr("Оперативная память (RAM)"))
+        box, f = _group(tr("Память"))
         self.mem_prog, self.mem_sys, self.mem_swap = Gauge(), Gauge(), Gauge()
         self.swap_label = QtWidgets.QLabel(tr("Подкачка (swap):"))
         f.addRow(tr("Программа:"), self.mem_prog)
@@ -239,10 +241,9 @@ class DiagnosticsTab(QtWidgets.QWidget):
         v.addWidget(box)
 
         box, f = _group(tr("Камера и обработка"))
-        self.cam_state = QtWidgets.QLabel()
+        self.cam_state = kde.value_label()
         self.proc_gauge = Gauge()
-        self.proc_info = QtWidgets.QLabel()
-        self.proc_info.setWordWrap(True)
+        self.proc_info = kde.value_label()
         f.addRow(tr("Камера:"), self.cam_state)
         f.addRow(tr("Время обработки кадра:"), self.proc_gauge)
         f.addRow("", self.proc_info)
@@ -250,18 +251,12 @@ class DiagnosticsTab(QtWidgets.QWidget):
 
         box, f = _group(tr("Диск и почта"))
         self.disk = Gauge()
-        self.disk_info = QtWidgets.QLabel()
-        self.mail_info = QtWidgets.QLabel()
-        self.mail_info.setWordWrap(True)
+        self.disk_info = kde.value_label()
+        self.mail_info = kde.value_label()
         f.addRow(tr("Свободно на диске:"), self.disk)
         f.addRow("", self.disk_info)
         f.addRow(tr("Почта:"), self.mail_info)
         v.addWidget(box)
-        hint = QtWidgets.QLabel(tr("Цвет: зелёный — норма, жёлтый — повышенная нагрузка, красный — высокая. "
-                                   "Данные обновляются раз в секунду, пока открыта эта вкладка."))
-        hint.setWordWrap(True)
-        hint.setStyleSheet("color:#666;")
-        v.addWidget(hint)
         v.addStretch(1)
 
         self._timer = QtCore.QTimer(self)
@@ -361,7 +356,7 @@ class DiagnosticsTab(QtWidgets.QWidget):
             g.set(t, 100, f"{t:.1f} °C", lvl)
 
         if st.state == "camera_error":
-            self.cam_state.setText(f"<span style='color:{COLORS[2]}'>{st.message}</span>")
+            self.cam_state.setText(tr("не работает: {msg}", msg=st.message))
             levels.append(2)
         else:
             self.cam_state.setText(tr("работает: {fps:.1f} кадр/с с камеры, анализ {afps:.1f} кадр/с",
@@ -385,8 +380,10 @@ class DiagnosticsTab(QtWidgets.QWidget):
         self.mail_info.setText(tr("в очереди писем: {n}; последняя ошибка: {err}", n=q, err=err or tr("нет")))
 
         worst = max(levels) if levels else 0
-        self.summary.setText(f"<b>{tr('Общее состояние')}:</b> "
-                             f"<span style='color:{COLORS[worst]}; font-weight:bold'>● {level_name(worst)}</span>")
+        kind = (kde.MessageWidget.POSITIVE, kde.MessageWidget.WARNING, kde.MessageWidget.ERROR)[worst]
+        text = tr("Общее состояние: {state}.", state=level_name(worst))
+        if self.summary.isHidden() or self.summary.kind != kind or self.summary.text() != text:
+            self.summary.show_message(kind, text)
 
 
     def _refresh_dx(self, s, eng, levels: List[int]) -> None:

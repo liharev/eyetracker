@@ -24,7 +24,7 @@ def test_outdated_menu_entry_is_replaced(xdg):
 
     assert autostart.ensure_desktop_integration(autostart=True)
     text = old.read_text(encoding="utf-8")
-    assert "Name=CAMAI vigilance — settings" in text and "Name[ru]=CAMAI бдительность — настройки" in text
+    assert "Name=CAMAI vigilance\n" in text and "Name[ru]=CAMAI бдительность\n" in text
     assert f"Icon={autostart.icon_path()}" in text and autostart.icon_path().exists()
     assert "EyeTracker" not in text
     assert calls == [True]

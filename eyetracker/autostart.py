@@ -83,8 +83,8 @@ def ensure_icons() -> bool:
 
 
 def ensure_menu_entry(black: bool = False) -> bool:
-    content = MENU.format(exec=exec_line("--settings"), icon=icon_ref(black),
-                          suffix_en=" — settings", suffix_ru=" — настройки")
+    # в меню приложений — название программы (руководство KDE), окно открывается на странице «Состояние»
+    content = MENU.format(exec=exec_line("--settings"), icon=icon_ref(black), suffix_en="", suffix_ru="")
     return _write_if_changed(menu_file(), content)
 
 

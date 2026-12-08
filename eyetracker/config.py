@@ -38,6 +38,9 @@ class GeneralConfig:
     log_retention_days: int = 90
     language: str = "system"           # system | ru | en
     tray_icon_color: str = "auto"      # auto | light (белые значки) | dark (чёрные) — меню и трей
+    # значок в системном лотке: attention — только когда нужно внимание (тревога, пауза, ошибка),
+    # always — всегда (руководство KDE: значок в лотке — только при необычном состоянии)
+    tray_icon: str = "attention"
 
 
 @dataclass
@@ -248,6 +251,8 @@ class Config:
             self.general.language = "system"
         if self.general.tray_icon_color not in ("auto", "light", "dark"):
             self.general.tray_icon_color = "auto"
+        if self.general.tray_icon not in ("attention", "always"):
+            self.general.tray_icon = "attention"
         if self.email.subject_prefix == "[EyeTracker]":
             self.email.subject_prefix = "[CAMAI]"   # переименование программы
         if g.zone_yaw_min > g.zone_yaw_max:

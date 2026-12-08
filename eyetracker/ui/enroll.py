@@ -10,7 +10,8 @@ from ..i18n import tr
 from ..qt import QtCore, QtWidgets
 from ..vision.detector import face_size
 from ..vision.recognizer import embedding_consistency
-from .widgets import FrameView, hint
+from . import kde
+from .widgets import FrameView
 
 SAMPLES = 10
 
@@ -72,37 +73,40 @@ class EnrollDialog(QtWidgets.QDialog):
         self.db = db
         self.person_id = person_id
         person = db.get(person_id) if person_id else None
-        self.setWindowTitle(tr("Добавление образцов: {name}", name=person.name) if person
-                            else tr("Новое авторизованное лицо"))
+        self.setWindowTitle(tr("Добавить образцы: {name}", name=person.name) if person
+                            else tr("Добавить лицо"))
         self.embs: List[np.ndarray] = []
         self.photo: Optional[np.ndarray] = None
         self._capturing = False
         self._pending = None
 
         lay = QtWidgets.QVBoxLayout(self)
-        form = QtWidgets.QFormLayout()
+        lay.setContentsMargins(kde.LARGE * 2, kde.LARGE * 2, kde.LARGE * 2, kde.LARGE * 2)
+        lay.setSpacing(kde.LARGE)
+        self.notice = kde.MessageWidget(self)
+        lay.addWidget(self.notice)
+        form = kde.form()
         self.name = QtWidgets.QLineEdit(person.name if person else "")
+        self.name.setPlaceholderText(tr("Иванов Иван Иванович"))
         self.name.setEnabled(person is None)
-        form.addRow(tr("Имя (ФИО):"), self.name)
+        self.name.textChanged.connect(lambda *_: self._update())
+        form.addRow(tr("Имя:"), self.name)
         lay.addLayout(form)
         self.view = FrameView(self)
-        lay.addWidget(self.view)
-        lay.addWidget(hint(tr("Сядьте перед экраном так, как обычно работаете. Во время съёмки медленно "
-                              "поворачивайте голову немного влево/вправо/вверх/вниз. В кадре должен быть "
-                              "только один человек. Можно также загрузить несколько фотографий.")))
+        lay.addWidget(self.view, 1)
+        lay.addWidget(kde.explanation(tr("Сядьте перед экраном так, как обычно работаете, и во время съёмки "
+                                         "медленно поворачивайте голову немного влево, вправо, вверх и вниз. "
+                                         "В кадре должен быть только один человек.")))
         self.progress = QtWidgets.QProgressBar()
         self.progress.setRange(0, SAMPLES)
+        self.progress.setFormat(tr("Образцов: %v из %m"))
         lay.addWidget(self.progress)
-        self.msg = QtWidgets.QLabel()
+        self.msg = kde.explanation("")
         lay.addWidget(self.msg)
-        row = QtWidgets.QHBoxLayout()
-        self.btn_cam = QtWidgets.QPushButton(tr("Снять с камеры ({n} образцов)", n=SAMPLES))
-        self.btn_files = QtWidgets.QPushButton(tr("Загрузить фото…"))
-        self.btn_reset = QtWidgets.QPushButton(tr("Сбросить"))
-        row.addWidget(self.btn_cam)
-        row.addWidget(self.btn_files)
-        row.addWidget(self.btn_reset)
-        lay.addLayout(row)
+        self.btn_cam = kde.button(tr("Снять с камеры"), "camera-photo")
+        self.btn_files = kde.button(tr("Добавить фотографии…"), "document-open")
+        self.btn_reset = kde.button(tr("Начать заново"), "edit-reset")
+        lay.addWidget(kde.hbox(self.btn_cam, self.btn_files, self.btn_reset))
         self.buttons = QtWidgets.QDialogButtonBox(QtWidgets.QDialogButtonBox.StandardButton.Save
                                                   | QtWidgets.QDialogButtonBox.StandardButton.Cancel)
         lay.addWidget(self.buttons)
@@ -156,7 +160,7 @@ class EnrollDialog(QtWidgets.QDialog):
             self._pending = self.engine.submit(capture_task)
 
     def _from_files(self) -> None:
-        files, _ = QtWidgets.QFileDialog.getOpenFileNames(self, tr("Фотографии лица"), "",
+        files, _ = QtWidgets.QFileDialog.getOpenFileNames(self, tr("Добавить фотографии"), "",
                                                           tr("Изображения") + " (*.jpg *.jpeg *.png *.bmp *.webp)")
         if not files:
             return
@@ -165,7 +169,7 @@ class EnrollDialog(QtWidgets.QDialog):
             results = self.engine.submit(file_task(files)).result(timeout=120)
         except Exception as exc:  # noqa: BLE001
             results = []
-            QtWidgets.QMessageBox.warning(self, tr("Ошибка"), str(exc))
+            self.notice.show_message(kde.MessageWidget.ERROR, tr("Не удалось обработать фотографии: {err}", err=exc))
         finally:
             QtWidgets.QApplication.restoreOverrideCursor()
         errors = []
@@ -177,7 +181,10 @@ class EnrollDialog(QtWidgets.QDialog):
                 if self.photo is None:
                     self.photo = crop
         if errors:
-            QtWidgets.QMessageBox.warning(self, tr("Часть файлов не обработана"), "\n".join(errors))
+            self.notice.show_message(kde.MessageWidget.WARNING,
+                                     tr("Не использованы фотографии (выберите другие):") + "\n" + "\n".join(errors))
+        else:
+            self.notice.hide()
         self._update()
 
     def _reset(self) -> None:
@@ -191,27 +198,28 @@ class EnrollDialog(QtWidgets.QDialog):
     def _update(self) -> None:
         self.progress.setValue(min(SAMPLES, len(self.embs)))
         self.btn_cam.setEnabled(not self._capturing)
-        self.buttons.button(QtWidgets.QDialogButtonBox.StandardButton.Save).setEnabled(bool(self.embs)
-                                                                                         and not self._capturing)
+        named = self.person_id is not None or bool(self.name.text().strip())
+        self.buttons.button(QtWidgets.QDialogButtonBox.StandardButton.Save).setEnabled(
+            bool(self.embs) and not self._capturing and named)
 
     def _save(self) -> None:
         embs = np.vstack(self.embs)
         min_sim, _ = embedding_consistency(embs)
         if min_sim < 0.25 and len(self.embs) > 1:
-            if QtWidgets.QMessageBox.question(
-                    self, tr("Проверка образцов"),
-                    tr("Образцы сильно отличаются друг от друга (возможно, в кадр попали разные люди). "
-                       "Всё равно сохранить?")) != QtWidgets.QMessageBox.StandardButton.Yes:
+            if not kde.confirm(self, tr("Сохранить образцы"),
+                               tr("Образцы сильно отличаются друг от друга. Всё равно сохранить?"),
+                               tr("Сохранить"), "document-save",
+                               tr("Возможно, в кадр попали разные люди. Надёжнее нажать «Начать заново» и снять "
+                                  "образцы ещё раз."), warning=True):
                 return
         threshold = self.engine.cfg.processing.recognition_threshold
         for emb in embs:
             m = self.db.match(emb, threshold)
             if m.person_id and m.person_id != self.person_id:
-                if QtWidgets.QMessageBox.question(
-                        self, tr("Похожее лицо уже есть"),
-                        tr("Образцы похожи на «{name}» (сходство {score:.2f}). Всё равно сохранить?",
-                           name=m.name, score=m.score)
-                ) != QtWidgets.QMessageBox.StandardButton.Yes:
+                if not kde.confirm(self, tr("Сохранить образцы"),
+                                   tr("Образцы похожи на «{name}» (сходство {score:.2f}). Всё равно сохранить?",
+                                      name=m.name, score=m.score),
+                                   tr("Сохранить"), "document-save", warning=True):
                     return
                 break
         try:
@@ -220,6 +228,6 @@ class EnrollDialog(QtWidgets.QDialog):
             else:
                 self.db.add_person(self.name.text(), embs, self.photo)
         except ValueError as exc:
-            QtWidgets.QMessageBox.warning(self, tr("Ошибка"), str(exc))
+            self.notice.show_message(kde.MessageWidget.ERROR, str(exc))
             return
         self.accept()

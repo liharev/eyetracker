@@ -72,10 +72,13 @@ def cmd_check() -> int:
     except (PackageNotFoundError, ValueError):
         print(tr("LiteRT: нет — модель точек лица будет выполняться через OpenCV DNN (медленнее, но работает)"))
     try:
-        from .qt import QT_API
-        print(f"Qt: {QT_API}")
+        from .qt import QT_API, QtCore
+        print(f"Qt: {QT_API} ({QtCore.qVersion()})")
+        if QT_API != "pyqt6" and os.environ.get("KDE_SESSION_VERSION") == "6":
+            print(tr("  KDE Plasma 6: для оформления окон как у рабочего стола установите python3-pyqt6 "
+                     "(sudo apt install python3-pyqt6)"))
     except ImportError:
-        print(tr("Qt: НЕ УСТАНОВЛЕН (нужен python3-pyqt5 или PySide6)"))
+        print(tr("Qt: НЕ УСТАНОВЛЕН (нужен python3-pyqt6, python3-pyqt5 или PySide6)"))
     for key in models.MODELS:
         print(tr("Модель {key}: {path}", key=key,
                  path=models.find(key) or tr("нет (python3 -m eyetracker --download-models)")))

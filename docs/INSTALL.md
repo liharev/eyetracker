@@ -147,7 +147,7 @@ cd ~/eyetracker && ./install.sh
 
 | Шаг | Что происходит |
 |-----|----------------|
-| Системные пакеты | `python3-venv`, `python3-pyqt5` (интерфейс), `pulseaudio-utils`/`alsa-utils` (звук), `v4l-utils`, `libxcb-cursor0` |
+| Системные пакеты | `python3-venv`, `python3-pyqt6` (интерфейс в KDE Plasma 6) и `python3-pyqt5`, `pulseaudio-utils`/`alsa-utils` (звук), `v4l-utils`, `libxcb-cursor0` |
 | Виртуальное окружение | `~/.local/share/eyetracker/venv` — изолированное, системный Python не затрагивается |
 | OpenCV | `opencv-python-headless` (детекция и распознавание лиц) |
 | NPU RK3588 | только на aarch64: библиотека `librknnrt.so` 2.5.0 (с проверкой SHA-256) в `~/.local/share/eyetracker/lib` и модели `.rknn` в `~/.local/share/eyetracker/models/rknn`; пользователь добавляется в группу `render` (доступ к NPU) |

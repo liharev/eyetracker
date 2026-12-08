@@ -9,20 +9,10 @@ EN = {
     "да": "yes",
     "нет": "no",
     "все": "all",
-    "Ошибка": "Error",
-    "Включено": "Enabled",
     "Автоматически": "Automatic",
     "Удалить": "Delete",
-    "Удаление": "Deletion",
-    "Сбросить": "Reset",
-    "Загрузить…": "Upload…",
-    "Проверка": "Check",
     "Состояние": "Status",
     "Состояние:": "Status:",
-    "Журнал": "Journal",
-    "Отчёт": "Report",
-    "Блокировка": "Locking",
-    "Калибровка": "Calibration",
     " с": " s",
     " мс": " ms",
     " мин": " min",
@@ -72,24 +62,18 @@ EN = {
     "Заданы учётные данные администратора": "Administrator credentials set",
     "Неудачные попытки входа ({purpose}): {n}": "Failed login attempts ({purpose}): {n}",
     "Вход администратора: {purpose}": "Administrator login: {purpose}",
-    "Вход в настройки": "Settings login",
-    "Приостановка контроля на {n} мин": "Pause monitoring for {n} min",
     "Контроль приостановлен на {n} мин": "Monitoring paused for {n} min",
     "Контроль возобновлён": "Monitoring resumed",
-    "Выход из программы": "Exit the program",
     "В базу авторизованных лиц добавлено лицо": "A face was added to the authorized faces database",
     "Из базы авторизованных лиц удалено лицо «{name}»": "Face “{name}” was removed from the authorized faces database",
-    "Журнал событий очищен администратором": "Event journal cleared by the administrator",
+    "Журнал событий очищен администратором": "Event log cleared by the administrator",
     "Учётные данные администратора изменены": "Administrator credentials changed",
     "Не удалось заблокировать экран: нет подходящей команды": "Could not lock the screen: no suitable command",
 
     # ------------------------------------------------------------- трей
     "Запуск…": "Starting…",
-    "Настройки…": "Settings…",
-    "Приостановить контроль": "Pause monitoring",
-    "на {n} мин": "for {n} min",
-    "Возобновить контроль": "Resume monitoring",
-    "Выход": "Exit",
+    "Приостановить контроль": "Pause Monitoring",
+    "Возобновить контроль": "Resume Monitoring",
     "Ошибка: {msg}": "Error: {msg}",
     "Камера: {msg}": "Camera: {msg}",
     "Пауза ({n} мин)": "Paused ({n} min)",
@@ -186,7 +170,10 @@ EN = {
     "OpenCV: НЕ УСТАНОВЛЕН": "OpenCV: NOT INSTALLED",
     "LiteRT: нет — модель точек лица будет выполняться через OpenCV DNN (медленнее, но работает)":
         "LiteRT: no — the face landmark model will run on OpenCV DNN (slower, but works)",
-    "Qt: НЕ УСТАНОВЛЕН (нужен python3-pyqt5 или PySide6)": "Qt: NOT INSTALLED (python3-pyqt5 or PySide6 is required)",
+    "Qt: НЕ УСТАНОВЛЕН (нужен python3-pyqt6, python3-pyqt5 или PySide6)":
+        "Qt: NOT INSTALLED (python3-pyqt6, python3-pyqt5 or PySide6 is required)",
+    "  KDE Plasma 6: для оформления окон как у рабочего стола установите python3-pyqt6 (sudo apt install python3-pyqt6)":
+        "  KDE Plasma 6: install python3-pyqt6 for windows styled like the desktop (sudo apt install python3-pyqt6)",
     " — нейросети будут выполняться на NPU": " — neural networks will run on the NPU",
     "нет (python3 -m eyetracker --download-models)": "missing (python3 -m eyetracker --download-models)",
     "[есть]   {key}: {path}": "[found]  {key}: {path}",
@@ -204,24 +191,11 @@ EN = {
     "Не удалось определить взгляд: лицо не найдено или плохо освещено. Сядьте перед камерой и повторите.":
         "Could not determine the gaze: the face was not found or is poorly lit. Sit in front of the camera "
         "and try again.",
-    "Калибровка взгляда\n\nСядьте в обычное рабочее положение.\n"
-    "Смотрите на появляющиеся точки (только глазами и головой — как при работе).\nEsc — отмена.":
-        "Gaze calibration\n\nSit in your usual working position.\n"
-        "Look at the dots as they appear (with your eyes and head, as when working).\nEsc — cancel.",
     "Точка {i} из {n}": "Point {i} of {n}",
 
     # ------------------------------------------------------- вход в настройки
-    "{app} — вход": "{app} — login",
-    "Логин:": "Login:",
     "Пароль:": "Password:",
-    "{app} — учётная запись администратора": "{app} — administrator account",
     "Новый пароль:": "New password:",
-    "Повтор пароля:": "Repeat password:",
-    "Первый запуск: задайте логин и пароль для входа в настройки. "
-    "Без них изменить настройки и закрыть программу будет нельзя.":
-        "First start: set a login and password for the settings. "
-        "Without them it will not be possible to change the settings or close the program.",
-    "Пароли не совпадают": "Passwords do not match",
 
     # ------------------------------------------------------- добавление лица
     "Лицо не найдено": "No face found",
@@ -229,271 +203,103 @@ EN = {
     "Лицо слишком мелкое — подойдите ближе к камере": "The face is too small — move closer to the camera",
     "Нет изображения с камеры": "No camera image",
     "Не удалось открыть изображение": "Could not open the image",
-    "Имя (ФИО):": "Name:",
-    "Снять с камеры ({n} образцов)": "Capture from camera ({n} samples)",
-    "Загрузить фото…": "Upload photos…",
-    "Фотографии лица": "Face photos",
     "Изображения": "Images",
-    "Добавление образцов: {name}": "Adding samples: {name}",
-    "Новое авторизованное лицо": "New authorized face",
-    "Сядьте перед экраном так, как обычно работаете. Во время съёмки медленно "
-    "поворачивайте голову немного влево/вправо/вверх/вниз. В кадре должен быть "
-    "только один человек. Можно также загрузить несколько фотографий.":
-        "Sit in front of the screen as you usually work. While capturing, slowly turn your head a little "
-        "left/right/up/down. Only one person must be in view. You can also upload several photos.",
-    "Часть файлов не обработана": "Some files were not processed",
     "Образец {n} снят": "Sample {n} captured",
     "Съёмка завершена": "Capture complete",
-    "Проверка образцов": "Sample check",
-    "Образцы сильно отличаются друг от друга (возможно, в кадр попали разные люди). Всё равно сохранить?":
-        "The samples differ a lot from each other (perhaps different people were in view). Save anyway?",
-    "Похожее лицо уже есть": "A similar face already exists",
     "Образцы похожи на «{name}» (сходство {score:.2f}). Всё равно сохранить?":
         "The samples look like “{name}” (similarity {score:.2f}). Save anyway?",
 
     # ------------------------------------------------------- окно настроек
-    "{app} — настройки": "{app} — settings",
     "Общие": "General",
     "Камера": "Camera",
-    "База лиц": "Faces",
-    "Взгляд": "Gaze",
     "Уведомления": "Notifications",
     "Диагностика": "Diagnostics",
     "Учётная запись": "Account",
 
-    "Интерфейс и запуск": "Interface and startup",
-    "Язык интерфейса:": "Interface language:",
     "Как в системе": "System default",
-    "Цвет значков (меню, трей):": "Icon color (menu, tray):",
-    "Автоматически (по теме оформления)": "Automatic (follow the theme)",
     "Белые (для тёмной темы)": "White (for a dark theme)",
     "Чёрные (для светлой темы)": "Black (for a light theme)",
-    "Запускать автоматически при входе в систему": "Start automatically at login",
-    "Нагрузка на систему": "System load",
-    "Нейросети выполнять на:": "Run neural networks on:",
-    "Только процессор (CPU)": "Processor only (CPU)",
-    "Ядро NPU:": "NPU core:",
     "Ядро 0": "Core 0",
     "Ядро 1": "Core 1",
     "Ядро 2": "Core 2",
-    "Частота анализа (есть люди):": "Analysis rate (people present):",
-    "Частота анализа (никого нет):": "Analysis rate (nobody present):",
-    "Ширина кадра для детектора (CPU):": "Detector frame width (CPU):",
-    "Ядра CPU:": "CPU cores:",
     "Приоритет (nice):": "Priority (nice):",
-    "Полный просмотр кадра каждые:": "Full-frame scan every:",
-    "Оценка взгляда (без предупреждения):": "Gaze estimation (no warning):",
-    "Точная оценка взгляда по радужке (модель точек лица)": "Precise iris-based gaze estimation (face landmark model)",
-    "«auto» — только энергоэффективные ядра (на RK3588: A55, cpu0-3), производительные "
-    "ядра A76 остаются другим программам. Пусто — без ограничения. Ядра и приоритет "
-    "применяются после перезапуска программы. Между полными просмотрами кадра лицо ищется "
-    "только возле уже найденных лиц; новое лицо будет замечено не позже, чем через этот "
-    "интервал. Пока рамки нет, взгляд оценивается реже; при появлении рамки — на каждом "
-    "кадре, чтобы она сразу исчезала при возврате взгляда.":
-        "“auto” — efficiency cores only (on RK3588: A55, cpu0-3); the performance A76 cores remain for other "
-        "programs. Empty — no restriction. Cores and priority take effect after restarting the program. "
-        "Between full-frame scans, faces are searched only near already found faces; a new face is noticed "
-        "within this interval. While there is no frame, the gaze is estimated less often; once the frame "
-        "appears — on every frame, so that it disappears as soon as the gaze returns.",
     "Хранить события:": "Keep events for:",
-    "0 — хранить бессрочно.": "0 — keep forever.",
 
     "Источник:": "Source:",
-    "Драйвер:": "Driver:",
-    "Ширина:": "Width:",
-    "Высота:": "Height:",
-    "Частота захвата:": "Capture rate:",
     "Поворот:": "Rotation:",
-    "Зеркально": "Mirror",
-    "Источник: номер камеры (0), устройство (/dev/video0) или конвейер GStreamer "
-    "(для MIPI-камеры RK3588). Изменения вступают в силу по кнопке «Применить».":
-        "Source: camera number (0), device (/dev/video0) or a GStreamer pipeline (for an RK3588 MIPI camera). "
-        "Changes take effect after pressing “Apply”.",
-    "Обработка: {fps:.1f} кадр/с · нейросети: {acc} · лиц: {faces} · оценка взгляда: {gaze}":
-        "Processing: {fps:.1f} fps · neural networks: {acc} · faces: {faces} · gaze estimation: {gaze}",
 
-    "Добавить лицо…": "Add face…",
-    "Добавить образцы…": "Add samples…",
+    "Добавить лицо…": "Add Face…",
+    "Добавить образцы…": "Add Samples…",
     "Переименовать…": "Rename…",
     "Переименовать": "Rename",
     "Имя:": "Name:",
     "Распознавание": "Recognition",
-    "Порог сходства лица:": "Face similarity threshold:",
-    "Порог детектора лиц:": "Face detector threshold:",
-    "Мин. размер лица для распознавания:": "Min. face size for recognition:",
-    "Перепроверка известных лиц каждые:": "Re-check known faces every:",
-    "Порог сходства: выше — строже (меньше ложных «своих», но чаще «посторонний»). "
-    "Рекомендуется 0.36–0.45. Лица мельче минимального размера учитываются только "
-    "как присутствие человека.":
-        "Similarity threshold: higher is stricter (fewer false matches, but more “unknown”). "
-        "0.36–0.45 is recommended. Faces smaller than the minimum size only count as a person's presence.",
-    "{name}  (образцов: {n})": "{name}  (samples: {n})",
-    "Модели распознавания не загружены.": "Recognition models are not loaded.",
-    "Удалить «{name}» из базы?": "Delete “{name}” from the database?",
 
-    "1. Обнаружение человека": "1. Person detection",
-    "Человек считается ушедшим через:": "A person is considered gone after:",
-    "3. Блокировка, если перед экраном никого нет": "3. Lock if nobody is in front of the screen",
-    "Таймаут:": "Timeout:",
-    "4. Блокировка, если нет авторизованного лица (даже при наличии других)":
-        "4. Lock if there is no authorized face (even if others are present)",
-    "5. Блокировка при появлении постороннего лица (даже рядом с авторизованным)":
-        "5. Lock when an unknown face appears (even next to an authorized one)",
-    "Время подтверждения:": "Confirmation time:",
-    "Постороннее лицо должно быть видно указанное время — это защищает от ложных "
-    "срабатываний. Пункты 4 и 5 работают, только если база лиц не пуста.":
-        "An unknown face must be visible for this time — this prevents false alarms. "
-        "Rules 4 and 5 work only if the faces database is not empty.",
-    "Способ блокировки": "Locking method",
-    "Метод:": "Method:",
-    "Автоматически (loginctl / D-Bus / xflock4 / …)": "Automatic (loginctl / D-Bus / xflock4 / …)",
+    "Способ блокировки": "Locking Method",
     "Своя команда": "Custom command",
     "Команда:": "Command:",
-    "например: loginctl lock-session": "e.g.: loginctl lock-session",
-    "Повторная блокировка через:": "Re-lock after:",
-    "Проверить блокировку сейчас": "Test locking now",
-    "Повторная блокировка выполняется, если после разблокировки условие "
-    "по-прежнему выполняется (и окружение сообщает состояние блокировки).":
-        "The screen is locked again if the condition still holds after unlocking "
-        "(and the desktop reports the lock state).",
     "Заблокировать экран сейчас?": "Lock the screen now?",
-    "Команда блокировки выполнена успешно.": "The lock command completed successfully.",
-    "Не найдено работающей команды блокировки — укажите свою команду.":
-        "No working lock command found — specify a custom command.",
 
-    "6. Контроль взгляда авторизованного лица": "6. Gaze control of the authorized face",
-    "Красная рамка через:": "Red frame after:",
-    "Мигающая рамка через:": "Blinking frame after:",
-    "Звуковой сигнал через:": "Sound alert after:",
-    "Уведомление на e-mail через:": "E-mail notification after:",
-    "Недоступно: включите «E-mail сразу» для событий контроля взгляда на вкладке «Уведомления».":
-        "Unavailable: enable “E-mail immediately” for gaze control events on the “Notifications” tab.",
-    "Время отсчитывается с момента, когда взгляд ушёл с экрана; мигание включается не "
-    "раньше красной рамки, а звук — не раньше мигания. При возвращении взгляда таймеры "
-    "сбрасываются, рамка и звук отключаются.":
-        "Time is counted from the moment the gaze leaves the screen; blinking starts no earlier than the red "
-        "frame, and sound no earlier than blinking. When the gaze returns, the timers are reset and the frame "
-        "and sound are turned off.",
-    "Взгляд считается вернувшимся через:": "Gaze is considered returned after:",
-    "Пропажа лица из кадра (отвернулся) = взгляд не на экране": "Face lost from view (turned away) = gaze off screen",
-    "Закрытые глаза = взгляд не на экране": "Closed eyes = gaze off screen",
-    "По горизонтали от:": "Horizontal from:",
-    "По горизонтали до:": "Horizontal to:",
-    "По вертикали от (вниз):": "Vertical from (down):",
-    "По вертикали до (вверх):": "Vertical to (up):",
     "Допуск:": "Tolerance:",
     "Коэффициент поворота глаз:": "Eye rotation factor:",
     "Сейчас:": "Now:",
-    "Камера не работает или контроль приостановлен.": "The camera is not working or monitoring is paused.",
     "Калибровка не выполнена": "Calibration failed",
-    "по горизонтали {yaw:+.1f}°, по вертикали {pitch:+.1f}° — {where}{closed}; стадия: {stage}":
-        "horizontal {yaw:+.1f}°, vertical {pitch:+.1f}° — {where}{closed}; stage: {stage}",
-    "Рамка": "Frame",
     "Толщина:": "Thickness:",
     "Цвет:": "Color:",
-    "Цвет рамки": "Frame color",
     "Период мигания:": "Blink period:",
-    "Показать рамку": "Show frame",
-    "Мигающая": "Blinking",
+    "Показать рамку": "Show Border",
     "Скрыть": "Hide",
-    "Звуковой сигнал": "Sound alert",
+    "Звуковой сигнал": "Sound Signal",
     "Сигнал:": "Sound:",
     "Пауза между повторами:": "Pause between repeats:",
     "Громкость:": "Volume:",
-    "Свои сигналы: WAV, OGG, MP3, FLAC (для MP3 нужен ffplay или mpv).":
-        "Custom sounds: WAV, OGG, MP3, FLAC (MP3 requires ffplay or mpv).",
-    "Звуковой файл": "Sound file",
-    "Звук": "Sound",
 
     "Куда направлять события": "Where to send events",
     "Событие": "Event",
-    "E-mail сразу": "E-mail immediately",
-    "В журнал": "To journal",
-    "Журнал + e-mail по расписанию": "Journal + scheduled e-mail",
-    "Для контроля взгляда «E-mail сразу» означает одно письмо, если взгляд не на экране "
-    "дольше времени, заданного на вкладке «Взгляд» («Уведомление на e-mail через»).":
-        "For gaze control, “E-mail immediately” means one e-mail when the gaze stays off the screen longer than "
-        "the time set on the “Gaze” tab (“E-mail notification after”).",
-    "Сохранять снимок с камеры для событий в журнале": "Save a camera snapshot for journal events",
-    "Почтовый сервер (SMTP)": "Mail server (SMTP)",
+    "В журнал": "To Log",
+    "Сохранять снимок с камеры для событий в журнале": "Save a camera snapshot for log events",
+    "Почтовый сервер (SMTP)": "Mail Server (SMTP)",
     "Сервер:": "Server:",
     "Порт:": "Port:",
     "Шифрование:": "Encryption:",
     "Без шифрования": "No encryption",
     "Отправитель:": "Sender:",
-    "Получатель(и):": "Recipient(s):",
     "Префикс темы:": "Subject prefix:",
-    "Прикладывать снимок с камеры к письму": "Attach a camera snapshot to the e-mail",
-    "Отправить тестовое письмо": "Send a test e-mail",
-    "Тестовое письмо": "Test e-mail",
-    "Это тестовое письмо программы {app}.": "This is a test e-mail from {app}.",
-    "Письмо отправлено. Проверьте почтовый ящик.": "The e-mail has been sent. Check your mailbox.",
-    "Отчёт по расписанию": "Scheduled report",
-    "Расписание:": "Schedule:",
-    "Каждые N минут": "Every N minutes",
+    "Прикладывать снимок с камеры к письму": "Attach a camera snapshot to the email",
+    "Отправить тестовое письмо": "Send Test Email",
+    "Тестовое письмо": "Test email",
+    "Это тестовое письмо программы {app}.": "This is a test email from {app}.",
+    "Отчёт по расписанию": "Scheduled Report",
     "Ежедневно в указанное время": "Daily at the specified times",
     "Интервал:": "Interval:",
-    "Время (ЧЧ:ММ через запятую):": "Times (HH:MM, comma-separated):",
     "Отправлять отчёт, даже если новых событий нет": "Send the report even if there are no new events",
     "Следующий отчёт:": "Next report:",
-    "Отправить отчёт сейчас": "Send the report now",
+    "Отправить отчёт сейчас": "Send Report Now",
 
     "Все события": "All events",
     "Обновить": "Refresh",
-    "Экспорт CSV…": "Export CSV…",
-    "Очистить…": "Clear…",
     "Время": "Time",
     "Категория": "Category",
-    "Двойной щелчок — открыть снимок с камеры (если сохранён). Показаны последние 2000 событий.":
-        "Double-click to open the camera snapshot (if saved). The last 2000 events are shown.",
-    "Есть снимок — двойной щелчок": "Snapshot available — double-click",
-    "Экспорт журнала": "Export journal",
-    "Удалить все события из журнала?": "Delete all events from the journal?",
+    "Удалить все события из журнала?": "Delete all events from the log?",
 
-    "Администратор": "Administrator",
-    "Сменить логин/пароль…": "Change login/password…",
-    "Логин и пароль требуются для входа в настройки, приостановки контроля и выхода "
-    "из программы. Пароль хранится в виде хеша PBKDF2-SHA256.":
-        "The login and password are required to open the settings, pause monitoring and exit the program. "
-        "The password is stored as a PBKDF2-SHA256 hash.",
-    "Логин и пароль изменены.": "Login and password changed.",
 
-    "Мигающая рамка не может включаться раньше красной, а звуковой сигнал — раньше мигающей рамки.":
-        "The blinking frame cannot start before the red frame, and the sound alert cannot start before the "
-        "blinking frame.",
-    "Не указано время отчёта.": "The report time is not specified.",
-    "Не указана своя команда блокировки.": "The custom lock command is not specified.",
-    "Для отправки событий по e-mail укажите SMTP-сервер и получателя "
-    "(до этого события по расписанию будут накапливаться в журнале).":
-        "To send events by e-mail, specify the SMTP server and recipient "
-        "(until then scheduled events will accumulate in the journal).",
-    "E-mail не настроен": "E-mail is not configured",
-    "Проверьте настройки": "Check the settings",
 
     # ---------------------------------------------------- диагностика
     "повышенная нагрузка": "elevated load",
     "высокая нагрузка": "high load",
-    "Общее состояние": "Overall status",
-    "Процессор (CPU)": "Processor (CPU)",
     "Программа:": "Program:",
     "Вся система:": "Whole system:",
-    "Программа, 2 мин:": "Program, 2 min:",
     "Ядра:": "Cores:",
     "Занятость NPU программой:": "NPU time used by the program:",
-    "Оперативная память (RAM)": "Memory (RAM)",
     "Подкачка (swap):": "Swap:",
     "Температура": "Temperature",
     "Датчики температуры недоступны": "Temperature sensors are unavailable",
-    "Камера и обработка": "Camera and processing",
+    "Камера и обработка": "Camera & Processing",
     "Камера:": "Camera:",
     "Время обработки кадра:": "Frame processing time:",
-    "Диск и почта": "Disk and mail",
+    "Диск и почта": "Disk & Mail",
     "Свободно на диске:": "Free disk space:",
     "Почта:": "Mail:",
-    "Цвет: зелёный — норма, жёлтый — повышенная нагрузка, красный — высокая. "
-    "Данные обновляются раз в секунду, пока открыта эта вкладка.":
-        "Color: green — normal, yellow — elevated load, red — high. "
-        "Data is updated once per second while this tab is open.",
     "{v:.1f}% одного ядра ({t:.1f}% всех ядер)": "{v:.1f}% of one core ({t:.1f}% of all cores)",
     "Потоков: {threads}; приоритет (nice): {nice}; программе разрешены ядра: {cores}":
         "Threads: {threads}; priority (nice): {nice}; cores allowed for the program: {cores}",
@@ -511,24 +317,17 @@ EN = {
         "Neural networks: {acc}; gaze estimation: {gaze}; faces in view: {faces}",
     "{free:.1f} ГБ из {total:.1f} ГБ ({p:.0f}%)": "{free:.1f} GB of {total:.1f} GB ({p:.0f}%)",
     "Данные программы (модели, база лиц, журнал, снимки): {mb:.0f} МБ; работает {uptime}":
-        "Program data (models, faces, journal, snapshots): {mb:.0f} MB; running for {uptime}",
-    "в очереди писем: {n}; последняя ошибка: {err}": "e-mails queued: {n}; last error: {err}",
+        "Program data (models, faces, log, snapshots): {mb:.0f} MB; running for {uptime}",
+    "в очереди писем: {n}; последняя ошибка: {err}": "emails queued: {n}; last error: {err}",
     "макс. {value:.1f}": "max {value:.1f}",
 
     # --------------------------------------------------------- справка
-    "Помощь": "Help",
     "Русский": "Русский",          # название языка показывается на нём самом
-    "Поиск по настройкам…": "Search the settings…",
     "По умолчанию: {value}": "Default: {value}",
     "включено": "on",
     "выключено": "off",
     "не задано": "not set",
     "Ничего не найдено": "Nothing found",
-    "Выберите раздел или параметр слева либо воспользуйтесь поиском. Подсказка по любому "
-    "параметру появляется и при наведении на него мыши, а клавиша F1 открывает справку по "
-    "текущей вкладке.":
-        "Choose a section or a setting on the left, or use the search. Help for any setting also appears when "
-        "you hover the mouse over it, and the F1 key opens help for the current tab.",
 
     # --------------------------------------------------------- мониторы
     "Мониторы": "Monitors",
@@ -538,42 +337,16 @@ EN = {
     "({n}): на каждом мониторе по очереди появятся 5 точек, около 15 секунд на монитор.":
         "For correct gaze control, calibrate each monitor where the gaze is monitored ({n}): 5 dots will "
         "appear on each monitor in turn, about 15 seconds per monitor.",
-    "{app} — мониторы": "{app} — monitors",
-    "Калибровать сейчас": "Calibrate now",
     "Позже": "Later",
     "Выполнена калибровка взгляда: {names}": "Gaze calibration completed: {names}",
     "Пока калибровка не выполнена, контроль взгляда приостановлен.":
         "Until calibration is done, gaze control is paused.",
-    "Изменилась конфигурация мониторов — нужна калибровка взгляда":
-        "The monitor configuration changed — gaze calibration is needed",
     "контроль взгляда приостановлен: нужна калибровка мониторов": "gaze control paused: monitor calibration needed",
     "Монитор {i} из {n}: {name}": "Monitor {i} of {n}: {name}",
-    "Калибровать все мониторы…": "Calibrate all monitors…",
-    "Калибровать выбранный…": "Calibrate selected…",
-    "Сбросить калибровку выбранного": "Reset selected calibration",
-    "Выбранный монитор откалиброван; ниже — его зона взгляда.":
-        "The selected monitor is calibrated; its gaze zone is shown below.",
-    "Выбранный монитор не откалиброван; ниже — зона по умолчанию.":
-        "The selected monitor is not calibrated; the default zone is shown below.",
-    "Откалиброваны мониторы: {names}.\nНажмите «Применить».": "Calibrated monitors: {names}.\nPress “Apply”.",
-    "Отметьте мониторы, на которых контролируется взгляд: взгляд на любой из них — «на экране». Взгляд на "
-    "монитор без отметки вызывает предупреждения так же, как взгляд мимо мониторов. Должен быть отмечен хотя бы "
-    "один монитор. При подключении, отключении или изменении мониторов программа сама предложит калибровку.":
-        "Check the monitors where the gaze is monitored: looking at any of them counts as “on screen”. Looking at "
-        "an unchecked monitor triggers the warnings just like looking past the monitors. At least one monitor "
-        "must be checked. When monitors are connected, disconnected or changed, the program offers calibration "
-        "by itself.",
-    "Зона — углы взгляда (градусы относительно направления на камеру), при которых взгляд направлен на выбранный "
-    "монитор; задаётся калибровкой (5 точек на мониторе). Камера над экраном, поэтому взгляд вниз — "
-    "отрицательные углы. Калибруйте сидя в обычном рабочем положении.":
-        "The zone is the range of gaze angles (degrees relative to the camera direction) at which the gaze is "
-        "directed at the selected monitor; it is set by calibration (5 dots on the monitor). The camera is above "
-        "the screen, so looking down means negative angles. Calibrate sitting in your usual working position.",
+    "Калибровать выбранный…": "Calibrate Selected…",
     "откалиброван": "calibrated",
     ", основной": ", primary",
-    "Должен быть включён хотя бы один монитор.": "At least one monitor must be enabled.",
     "Мониторы не обнаружены — используется зона по умолчанию.": "No monitors detected — the default zone is used.",
-    "зона по умолчанию — рекомендуется калибровка": "default zone — calibration recommended",
     "мимо мониторов": "past the monitors",
     "нужна калибровка": "calibration needed",
     "не контролируется": "not monitored",
@@ -598,18 +371,14 @@ EN = {
         'The built-in NPU is free again (≈{load:.0f}%) — neural networks moved back to the RK3588 NPU',
     'нет файлов моделей .{ext} (их устанавливает install.sh)':
         'no .{ext} model files (install.sh installs them)',
-    'Автоматически (встроенный NPU, DX-M1M — в резерве)': 'Automatic (built-in NPU, DX-M1M in reserve)',
-    'Только встроенный NPU RK3588': 'Built-in RK3588 NPU only',
-    'Только DEEPX DX-M1M': 'DEEPX DX-M1M only',
     'Переносить работу на DX-M1M, когда встроенный NPU загружен':
         'Move work to the DX-M1M when the built-in NPU is busy',
     'Порог загрузки встроенного NPU:': 'Built-in NPU load threshold:',
-    'Встроенный нейропроцессор (NPU RK3588)': 'Built-in neural processor (RK3588 NPU)',
-    'Ускоритель DEEPX DX-M1M': 'DEEPX DX-M1M accelerator',
+    'Встроенный нейропроцессор (NPU RK3588)': "Built-in Neural Processor (RK3588 NPU)",
+    'Ускоритель DEEPX DX-M1M': "DEEPX DX-M1M Accelerator",
     'Загрузка NPU другими программами:': 'NPU load by other programs:',
     'прошивка {fw}': 'firmware {fw}',
     'Загрузка ядер NPU:': 'NPU core load:',
-    'Загрузка, 2 мин:': 'Load, 2 min:',
     'Температура:': 'Temperature:',
     'Занятость программой:': 'Time used by the program:',
     'используется — нейросети выполняются на встроенном NPU':
@@ -637,8 +406,489 @@ EN = {
         'in reserve — no models loaded, NPU cores powered down; takes over in ~0.1 s if other programs load the built-in NPU',
     'исправен, но не используется программой ({why})': 'working, but not used by the program ({why})',
     'так выбрано в настройках': 'as selected in the settings',
-    'Поиск, распознавание лиц и оценка взгляда выполняются на нейроускорителе, а не на процессоре: на встроенном NPU RK3588 или на плате DEEPX DX-M1M. «Автоматически» — встроенный NPU; если другие программы загрузят его выше порога, работа перейдёт на DX-M1M и вернётся, когда NPU освободится (вдвое ниже порога). Если ускорителей нет, программа сама работает на CPU.':
-        'Face detection, recognition and gaze estimation run on a neural accelerator instead of the CPU: the built-in RK3588 NPU or the DEEPX DX-M1M board. “Automatic” — the built-in NPU; if other programs load it above the threshold, work moves to the DX-M1M and returns when the NPU is free again (below half the threshold). Without accelerators the program automatically uses the CPU.',
     "{model}: нет {tail} (выходные слои модели) — переустановите модели":
         "{model}: {tail} is missing (output layers of the model) — reinstall the models",
+    # ------------------------------------------------------------ окно программы по руководству KDE
+    "Контроль":
+        "Monitoring",
+    "Оповещения":
+        "Reporting",
+    "Система":
+        "System",
+    "Блокировка экрана":
+        "Screen Locking",
+    "Контроль взгляда":
+        "Gaze Monitoring",
+    "Рамка и звук":
+        "Border & Sound",
+    "Авторизованные лица":
+        "Authorized Faces",
+    "Почта":
+        "Email",
+    "Журнал событий":
+        "Event Log",
+    "Производительность":
+        "Performance",
+    "Память":
+        "Memory",
+    "Процессор":
+        "Processor",
+    "Настройки":
+        "Settings",
+    "Страницы":
+        "Pages",
+    "Справка":
+        "Help",
+    "Калибровать мониторы":
+        "Calibrate Monitors",
+    "Калибровать":
+        "Calibrate",
+    "Открыть окно программы…":
+        "Open Program Window…",
+    "Открыть окно программы":
+        "Open Program Window",
+    "Завершить работу…":
+        "Quit…",
+    "Завершить работу программы":
+        "Quit the Program",
+    "Завершить работу программы…":
+        "Quit the Program…",
+    "Завершить работу программы?":
+        "Quit the program?",
+    "Завершить работу":
+        "Quit",
+    "Приостановить контроль на {n} мин":
+        "Pause Monitoring for {n} min",
+    "На {n} мин":
+        "For {n} Minutes",
+    "Войти как администратор":
+        "Sign In as Administrator",
+    "Войти":
+        "Sign In",
+    "Задать имя и пароль администратора":
+        "Set Administrator Name and Password",
+    "Сменить имя и пароль":
+        "Change Name and Password",
+    "Сменить имя и пароль…":
+        "Change Name and Password…",
+    "Добавить лицо":
+        "Add Face",
+    "Добавить образцы: {name}":
+        "Add Samples: {name}",
+    "Добавить фотографии":
+        "Add Photos",
+    "Добавить фотографии…":
+        "Add Photos…",
+    "Сохранить образцы":
+        "Save Samples",
+    "Сохранить":
+        "Save",
+    "Снять с камеры":
+        "Capture from Camera",
+    "Начать заново":
+        "Start Over",
+    "Удалить лицо":
+        "Delete Face",
+    "Удалить…":
+        "Delete…",
+    "Добавить звук":
+        "Add Sound",
+    "Добавить звук…":
+        "Add Sound…",
+    "Удалить звук":
+        "Delete Sound",
+    "Экспортировать журнал":
+        "Export Log",
+    "Экспортировать в CSV…":
+        "Export to CSV…",
+    "Очистить журнал":
+        "Clear Log",
+    "Очистить журнал…":
+        "Clear Log…",
+    "Удалить события":
+        "Delete Events",
+    "Заблокировать экран":
+        "Lock Screen",
+    "Заблокировать":
+        "Lock",
+    "Заблокировать экран для проверки…":
+        "Lock Screen to Test…",
+    "Выбрать цвет рамки":
+        "Choose Border Color",
+    "Снимок: {event}":
+        "Snapshot: {event}",
+    "Калибровать все…":
+        "Calibrate All…",
+    "Калибровать…":
+        "Calibrate…",
+    "Сбросить калибровку":
+        "Reset Calibration",
+    "Показать мигающую":
+        "Show Blinking",
+    "Прослушать":
+        "Play",
+    "Остановить":
+        "Stop",
+    "Закрыть":
+        "Close",
+    "Пояснение":
+        "Explanation",
+    "Показать пароль":
+        "Show Password",
+    "Скрыть пароль":
+        "Hide Password",
+    "Возобновить":
+        "Resume",
+    "Повторить":
+        "Try Again",
+    "Открыть диагностику":
+        "Open Diagnostics",
+    "Открыть состояние":
+        "Open Status",
+    "Перейти к настройке":
+        "Go to Settings",
+    "Настроить почту":
+        "Configure Email",
+    "Настроить камеру":
+        "Configure Camera",
+    "Сразу на почту":
+        "Email Now",
+    "В отчёт":
+        "To Report",
+    "Когда блокировать экран":
+        "When to Lock the Screen",
+    "Когда взгляд не на экране":
+        "When the Gaze Leaves the Screen",
+    "Что считать взглядом мимо экрана":
+        "What Counts as Looking Away",
+    "Зона взгляда выбранного монитора":
+        "Gaze Zone of the Selected Monitor",
+    "Рамка по краю экрана":
+        "Screen Border",
+    "Письма":
+        "Messages",
+    "Интерфейс":
+        "Interface",
+    "Нейросети":
+        "Neural Networks",
+    "Частота анализа":
+        "Analysis Rate",
+    "Считать, что человек ушёл, через:":
+        "Consider the person gone after:",
+    "Если перед экраном никого нет":
+        "If nobody is in front of the screen",
+    "Через:":
+        "After:",
+    "Если перед экраном нет авторизованного лица":
+        "If no authorized face is in front of the screen",
+    "Если появилось постороннее лицо":
+        "If a stranger’s face appears",
+    "Если виден дольше:":
+        "If visible longer than:",
+    "Способ:":
+        "Method:",
+    "Повторно блокировать через:":
+        "Lock again after:",
+    "Блокировать экран:":
+        "Lock the screen:",
+    "Следить, чтобы авторизованный пользователь смотрел на экран":
+        "Check that the authorized user is looking at the screen",
+    "Показать красную рамку через:":
+        "Show a red border after:",
+    "Мигать рамкой через:":
+        "Blink the border after:",
+    "Включить звуковой сигнал через:":
+        "Play a sound signal after:",
+    "Отправить письмо через:":
+        "Send email after:",
+    "Считать, что взгляд вернулся, через:":
+        "Consider the gaze returned after:",
+    "Взгляд не на экране, если:":
+        "The gaze is off the screen if:",
+    "Лицо пропало из кадра (человек отвернулся)":
+        "The face left the frame (the person turned away)",
+    "Глаза закрыты":
+        "The eyes are closed",
+    "Мониторы для контроля взгляда":
+        "Monitors for gaze monitoring",
+    "По горизонтали:":
+        "Horizontal:",
+    "По вертикали:":
+        "Vertical:",
+    "По горизонтали, от":
+        "Horizontal, from",
+    "По горизонтали, до":
+        "Horizontal, to",
+    "По вертикали, от":
+        "Vertical, from",
+    "По вертикали, до":
+        "Vertical, to",
+    "Порог сходства:":
+        "Similarity threshold:",
+    "Порог обнаружения лица:":
+        "Face detection threshold:",
+    "Минимальный размер лица:":
+        "Minimum face size:",
+    "Перепроверять известные лица каждые:":
+        "Recheck known faces every:",
+    "Отправлять:":
+        "Send:",
+    "Через равные промежутки":
+        "At regular intervals",
+    "Время:":
+        "Time:",
+    "Имя пользователя:":
+        "User name:",
+    "Получатели:":
+        "Recipients:",
+    "Язык:":
+        "Language:",
+    "Значок в системном лотке:":
+        "System tray icon:",
+    "Только когда требуется внимание":
+        "Only when attention is needed",
+    "Всегда":
+        "Always",
+    "Цвет значков:":
+        "Icon color:",
+    "Запуск:":
+        "Startup:",
+    "Запускать при входе в систему":
+        "Start at login",
+    "Бессрочно":
+        "Forever",
+    "Способ захвата:":
+        "Capture method:",
+    "Разрешение:":
+        "Resolution:",
+    "Ширина":
+        "Width",
+    "Высота":
+        "Height",
+    "Частота кадров:":
+        "Frame rate:",
+    "Отражать по горизонтали":
+        "Mirror horizontally",
+    "Выполнять на:":
+        "Run on:",
+    "Встроенный NPU RK3588":
+        "Built-in RK3588 NPU",
+    "DEEPX DX-M1M":
+        "DEEPX DX-M1M",
+    "Ядро встроенного NPU:":
+        "Built-in NPU core:",
+    "Точно оценивать взгляд по радужке":
+        "Estimate the gaze precisely from the iris",
+    "Перед экраном есть люди:":
+        "Someone in front of the screen:",
+    "Перед экраном никого нет:":
+        "Nobody in front of the screen:",
+    "Оценка взгляда без тревоги:":
+        "Gaze estimation without alarm:",
+    "Просматривать весь кадр каждые:":
+        "Scan the whole frame every:",
+    "Ширина кадра для поиска лиц:":
+        "Frame width for face detection:",
+    "Ядра процессора:":
+        "Processor cores:",
+    "Все ядра":
+        "All cores",
+    "Имя администратора:":
+        "Administrator name:",
+    "Ещё раз:":
+        "Repeat:",
+    "Перед экраном:":
+        "In front of the screen:",
+    "Взгляд:":
+        "Gaze:",
+    "Обработка:":
+        "Processing:",
+    "Программа за 2 мин:":
+        "Program, last 2 min:",
+    "Загрузка за 2 мин:":
+        "Load, last 2 min:",
+    "Показывать":
+        "Show",
+    "Искать":
+        "Search",
+    "Иванов Иван Иванович":
+        "Jane Doe",
+    "Образцов: %v из %m":
+        "Samples: %v of %m",
+    "Изображение с камеры":
+        "Camera image",
+    "Звуковые файлы":
+        "Sound files",
+    "Калибровка взгляда\n\nСядьте в обычное рабочее положение и смотрите на появляющиеся точки — так же, как при работе.\nЧтобы отменить калибровку, нажмите Esc.":
+        "Gaze Calibration\n\nSit in your usual working position and look at the dots as they appear — the same way you do while working.\nTo cancel the calibration, press Esc.",
+    "Общее состояние: {state}.":
+        "Overall status: {state}.",
+    "Цвет шкалы: зелёный — норма, оранжевый — повышенная нагрузка, красный — высокая. Данные обновляются раз в секунду, пока открыта эта страница.":
+        "Bar color: green — normal, orange — elevated load, red — high. The data is updated every second while this page is open.",
+    "не работает: {msg}":
+        "not working: {msg}",
+    "Сядьте перед экраном так, как обычно работаете, и во время съёмки медленно поворачивайте голову немного влево, вправо, вверх и вниз. В кадре должен быть только один человек.":
+        "Sit in front of the screen the way you usually work, and while capturing slowly turn your head a little left, right, up and down. Only one person must be in the frame.",
+    "Не удалось обработать фотографии: {err}":
+        "Could not process the photos: {err}",
+    "Образцы сильно отличаются друг от друга. Всё равно сохранить?":
+        "The samples differ a lot from each other. Save anyway?",
+    "Возможно, в кадр попали разные люди. Надёжнее нажать «Начать заново» и снять образцы ещё раз.":
+        "Perhaps different people were in the frame. It is safer to click “Start Over” and capture the samples again.",
+    "Не использованы фотографии (выберите другие):":
+        "These photos were not used (choose others):",
+    "Выберите раздел или параметр слева либо воспользуйтесь поиском. Подсказка по параметру появляется и при наведении на него указателя, а клавиша F1 и кнопка «Справка» открывают раздел о текущей странице.":
+        "Choose a section or setting on the left, or use the search. A tip for a setting also appears when you hover over it, and the F1 key and the “Help” button open the section about the current page.",
+    "Введите имя и пароль администратора программы.":
+        "Enter the program administrator’s name and password.",
+    "Пароли не совпадают.":
+        "The passwords do not match.",
+    "Первый запуск: задайте имя и пароль администратора. Они понадобятся, чтобы открыть окно программы, приостановить контроль или завершить работу программы.":
+        "First start: set the administrator name and password. They are needed to open the program window, pause monitoring or quit the program.",
+    "На время паузы экран не блокируется и взгляд не контролируется. Приостановка записывается в журнал.":
+        "While paused, the screen is not locked and the gaze is not monitored. The pause is recorded in the log.",
+    "Столько времени лица не должно быть видно — короткие пропадания не считаются.":
+        "The face must be missing this long — brief losses do not count.",
+    "Второе и третье условия работают, только если есть хотя бы одно авторизованное лицо. Блокировка при постороннем срабатывает, даже если рядом авторизованный пользователь.":
+        "The second and third conditions work only if there is at least one authorized face. Locking on a stranger works even if an authorized user is nearby.",
+    "Автоматически: loginctl, D-Bus, xflock4 и другие известные команды.":
+        "Automatic: loginctl, D-Bus, xflock4 and other known commands.",
+    "Если после разблокировки причина блокировки сохраняется.":
+        "If the reason for locking persists after unlocking.",
+    "Время отсчитывается с момента, когда взгляд ушёл с экрана. Когда взгляд возвращается, рамка и звук выключаются.":
+        "Time is counted from the moment the gaze leaves the screen. When the gaze returns, the border and sound turn off.",
+    "Мониторы, на которых контролируется взгляд, и их калибровка — на странице «Мониторы»; рамка и звуковой сигнал — на странице «Рамка и звук».":
+        "The monitors where the gaze is monitored and their calibration are on the “Monitors” page; the border and sound signal are on the “Border & Sound” page.",
+    "Отметьте мониторы, на которых контролируется взгляд. Взгляд на монитор без отметки считается взглядом мимо экрана.":
+        "Check the monitors where the gaze is monitored. Looking at an unchecked monitor counts as looking away.",
+    "Углы взгляда относительно направления на камеру. Камера над экраном, поэтому взгляд вниз — отрицательные углы. Зону задаёт калибровка: 5 точек на мониторе.":
+        "Gaze angles relative to the direction to the camera. The camera is above the screen, so looking down gives negative angles. The zone is set by calibration: 5 points on the monitor.",
+    "Файлы WAV, OGG, MP3 и FLAC (для MP3 нужен ffplay или mpv).":
+        "WAV, OGG, MP3 and FLAC files (MP3 needs ffplay or mpv).",
+    "Авторизованных лиц нет":
+        "No Authorized Faces",
+    "Пока список пуст, не работают блокировка при отсутствии авторизованного лица, блокировка при постороннем лице и контроль взгляда.":
+        "While the list is empty, locking when no authorized face is present, locking on a stranger and gaze monitoring do not work.",
+    "Выше — строже: меньше ложных «своих», но чаще «посторонний». Обычно 0,36–0,45.":
+        "Higher is stricter: fewer false matches, but more “stranger” results. Usually 0.36–0.45.",
+    "Лица мельче учитываются только как присутствие человека.":
+        "Smaller faces only count as a person being present.",
+    "Для контроля взгляда «Сразу на почту» — одно письмо, если взгляд не на экране дольше времени, заданного на странице «Контроль взгляда».":
+        "For gaze monitoring, “Email Now” sends one email if the gaze stays off the screen longer than the time set on the “Gaze Monitoring” page.",
+    "Часы и минуты через запятую.":
+        "Hours and minutes, separated by commas.",
+    "Адреса через запятую.":
+        "Addresses separated by commas.",
+    "Требуется внимание: тревога, посторонний, пауза или ошибка. Окно программы всегда можно открыть из меню приложений.":
+        "Attention is needed on an alarm, a stranger, a pause or an error. The program window can always be opened from the application menu.",
+    "Номер камеры, устройство или конвейер GStreamer (для MIPI-камеры).":
+        "Camera number, device or GStreamer pipeline (for a MIPI camera).",
+    "Изменения камеры вступают в силу после нажатия «Применить».":
+        "Camera changes take effect after clicking “Apply”.",
+    "Поиск и распознавание лиц и оценка взгляда выполняются на нейроускорителе, чтобы не занимать процессор другим программам.":
+        "Face detection, recognition and gaze estimation run on a neural accelerator to keep the processor free for other programs.",
+    "Автоматически: встроенный NPU, а если другие программы загрузят его выше порога — DX-M1M. Без ускорителей — процессор.":
+        "Automatic: the built-in NPU, or the DX-M1M if other programs load it above the threshold. Without accelerators — the processor.",
+    "Когда показана рамка — на каждом кадре, чтобы она сразу исчезала.":
+        "While the border is shown — on every frame, so that it disappears at once.",
+    "Между полными просмотрами лицо ищется только рядом с уже найденными лицами.":
+        "Between full scans, faces are searched for only near the faces already found.",
+    "auto — только энергоэффективные ядра (на RK3588 — A55, cpu0–3); номера через запятую или диапазон, например 0-3.":
+        "auto — only the energy-efficient cores (A55, cpu0–3 on the RK3588); numbers separated by commas or a range, for example 0-3.",
+    "Ядра и приоритет применяются после перезапуска программы.":
+        "Cores and priority are applied after the program restarts.",
+    "Имя и пароль нужны, чтобы открыть это окно, приостановить контроль и завершить работу программы. Пароль хранится в виде хеша PBKDF2-SHA256.":
+        "The name and password are needed to open this window, pause monitoring and quit the program. The password is stored as a PBKDF2-SHA256 hash.",
+    "Чтобы отправлять письмо, отметьте «Сразу на почту» для контроля взгляда на странице «Уведомления».":
+        "To send an email, check “Email Now” for gaze monitoring on the “Notifications” page.",
+    "никого нет":
+        "nobody",
+    "{fps:.1f} кадр/с; нейросети: {acc}":
+        "{fps:.1f} fps; neural networks: {acc}",
+    "Экран перестанет блокироваться, а взгляд — контролироваться до следующего запуска.":
+        "The screen will not be locked and the gaze will not be monitored until the next start.",
+    "Монитор откалиброван.":
+        "The monitor is calibrated.",
+    "Монитор не откалиброван — показана зона по умолчанию.":
+        "The monitor is not calibrated — the default zone is shown.",
+    "Откалиброваны мониторы: {names}. Нажмите «Применить», чтобы сохранить.":
+        "Calibrated monitors: {names}. Click “Apply” to save.",
+    "Удалить «{name}» из авторизованных лиц?":
+        "Delete “{name}” from the authorized faces?",
+    "Образцы лица будут удалены. Чтобы вернуть лицо, его придётся снять заново.":
+        "The face samples will be deleted. To restore the face, it will have to be captured again.",
+    "Выполняется…":
+        "Working…",
+    "Снимки с камеры тоже будут удалены. Очистка журнала сама записывается в журнал.":
+        "Camera snapshots will be deleted too. Clearing the log is itself recorded in the log.",
+    "Событий нет":
+        "No Events",
+    "Показаны последние 2000 событий. Двойной щелчок по событию со значком снимка открывает снимок с камеры.":
+        "The last 2000 events are shown. Double-click an event with a snapshot icon to open the camera snapshot.",
+    "Укажите команду блокировки или выберите способ «Автоматически».":
+        "Enter a lock command or choose the “Automatic” method.",
+    "Письма не отправляются: не указан почтовый сервер или получатели. До настройки события для отчёта накапливаются в журнале.":
+        "Emails are not sent: the mail server or recipients are missing. Until then, report events are collected in the log.",
+    "Почта не настроена — письма не отправляются.":
+        "Email is not configured — no emails are sent.",
+    "Контроль не работает: {msg}":
+        "Monitoring is not working: {msg}",
+    "нужна калибровка мониторов":
+        "monitor calibration is needed",
+    "Хотя бы один монитор должен быть отмечен: иначе взгляд всегда будет «мимо экрана».":
+        "At least one monitor must be checked: otherwise the gaze will always be “off the screen”.",
+    "Калибровать нельзя: камера не работает или контроль приостановлен.":
+        "Cannot calibrate: the camera is not working or monitoring is paused.",
+    "Калибровка не выполнена: нет подходящих мониторов.":
+        "Calibration failed: no suitable monitors.",
+    "Удалить звук «{name}»?":
+        "Delete the sound “{name}”?",
+    "{name}\nобразцов: {n}":
+        "{name}\nsamples: {n}",
+    "Модели распознавания лиц не загружены — добавить лицо нельзя.":
+        "Face recognition models are not loaded — a face cannot be added.",
+    "Укажите почтовый сервер и получателей.":
+        "Enter the mail server and recipients.",
+    "Письмо отправлено. Проверьте почтовый ящик получателя.":
+        "The email was sent. Check the recipient’s mailbox.",
+    "Чтобы продолжить работу, экран нужно будет разблокировать паролем пользователя.":
+        "To continue working, the screen will have to be unlocked with the user’s password.",
+    "Имя и пароль изменены.":
+        "The name and password were changed.",
+    "Анализ {fps:.1f} кадр/с · нейросети: {acc} · лиц: {faces} · оценка взгляда: {gaze}":
+        "Analysis {fps:.1f} fps · neural networks: {acc} · faces: {faces} · gaze estimation: {gaze}",
+    "Камера не работает: {msg}":
+        "The camera is not working: {msg}",
+    "зона по умолчанию, рекомендуется калибровка":
+        "default zone, calibration recommended",
+    "Калибровка не выполнена.":
+        "Calibration failed.",
+    "Не удалось добавить звук: {err}":
+        "Could not add the sound: {err}",
+    "Не удалось удалить звук: {err}":
+        "Could not delete the sound: {err}",
+    "Экран заблокирован — способ блокировки работает.":
+        "The screen was locked — the locking method works.",
+    "Ни одна команда блокировки не сработала. Выберите «Своя команда» и укажите команду блокировки для этого рабочего стола.":
+        "No lock command worked. Choose “Custom command” and enter the lock command for this desktop.",
+    "Укажите время отчёта, например 09:00, 18:00.":
+        "Enter the report time, for example 09:00, 18:00.",
+    "Двойной щелчок — открыть снимок":
+        "Double-click to open the snapshot",
+    "Не удалось сохранить файл: {err}. Выберите другую папку.":
+        "Could not save the file: {err}. Choose another folder.",
+    "по горизонтали {yaw:+.1f}°, по вертикали {pitch:+.1f}° — {where}{closed}":
+        "horizontal {yaw:+.1f}°, vertical {pitch:+.1f}° — {where}{closed}",
+    "Контроль приостановлен ещё на {n} мин.":
+        "Monitoring is paused for {n} more min.",
+    "Контроль взгляда приостановлен: нужна калибровка мониторов.":
+        "Gaze monitoring is paused: monitor calibration is needed.",
+    "Нет авторизованных лиц — работает только блокировка при отсутствии людей.":
+        "No authorized faces — only locking when nobody is present works.",
+    "Перед экраном посторонний.":
+        "A stranger is in front of the screen.",
+    "Взгляд не на экране: {stage}.":
+        "The gaze is off the screen: {stage}.",
+    "Контроль работает.":
+        "Monitoring is working.",
 }

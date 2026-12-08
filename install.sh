@@ -23,13 +23,18 @@ RELOGIN=0
 echo "==> Системные пакеты (нужен sudo)"
 PKGS="python3 python3-venv python3-pip python3-pyqt5 \
       pulseaudio-utils alsa-utils v4l-utils libxcb-cursor0"
+# Qt 6 для KDE Plasma 6: окна программы получают стиль Breeze, цветовую схему, шрифты и значки
+# рабочего стола (модули интеграции Plasma 6 есть только для Qt 6)
+if apt-cache show python3-pyqt6 >/dev/null 2>&1; then
+    PKGS="$PKGS python3-pyqt6"
+fi
 # shellcheck disable=SC2086
 sudo apt-get update && sudo apt-get install -y --no-install-recommends $PKGS || {
     echo "!! Не удалось установить часть пакетов — проверьте вывод выше"; }
 
 echo "==> Виртуальное окружение: $VENV"
 mkdir -p "$APP_HOME"
-# --system-site-packages: используем системный PyQt5 (библиотеки Qt5 уже загружены рабочим столом)
+# --system-site-packages: системный PyQt6/PyQt5 — та же версия Qt, что у рабочего стола, и его оформление
 python3 -m venv --system-site-packages "$VENV"
 "$VENV/bin/pip" install --upgrade pip wheel
 "$VENV/bin/pip" install "opencv-python-headless>=4.8" "numpy>=1.21"
