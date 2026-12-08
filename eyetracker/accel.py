@@ -35,8 +35,14 @@ def open_model(path: Path, core: str = "auto"):
     path = Path(path)
     if path.suffix == ".dxnn":
         meta = path.with_suffix(".split.json")
-        if meta.is_file() and path.with_suffix(".tail.onnx").is_file():
-            return SplitModel(path, path.with_suffix(".tail.onnx"), meta)
+        if meta.is_file():
+            tail = path.with_suffix(".tail.onnx")
+            if not tail.is_file():   # тело без хвоста выдаёт не координаты, а промежуточные признаки
+                from .i18n import tr
+
+                raise FileNotFoundError(tr("{model}: нет {tail} (выходные слои модели) — переустановите модели",
+                                           model=path.name, tail=tail.name))
+            return SplitModel(path, tail, meta)
         from .dxrt import DxModel
 
         return DxModel(path)

@@ -639,4 +639,6 @@ EN = {
     'так выбрано в настройках': 'as selected in the settings',
     'Поиск, распознавание лиц и оценка взгляда выполняются на нейроускорителе, а не на процессоре: на встроенном NPU RK3588 или на плате DEEPX DX-M1M. «Автоматически» — встроенный NPU; если другие программы загрузят его выше порога, работа перейдёт на DX-M1M и вернётся, когда NPU освободится (вдвое ниже порога). Если ускорителей нет, программа сама работает на CPU.':
         'Face detection, recognition and gaze estimation run on a neural accelerator instead of the CPU: the built-in RK3588 NPU or the DEEPX DX-M1M board. “Automatic” — the built-in NPU; if other programs load it above the threshold, work moves to the DX-M1M and returns when the NPU is free again (below half the threshold). Without accelerators the program automatically uses the CPU.',
+    "{model}: нет {tail} (выходные слои модели) — переустановите модели":
+        "{model}: {tail} is missing (output layers of the model) — reinstall the models",
 }

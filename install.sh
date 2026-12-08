@@ -86,7 +86,10 @@ if [ "$WITH_DX" != "0" ] && [ "$(uname -m)" = "aarch64" ]; then
     if [ -e /usr/local/lib/libdxrt.so ] || ldconfig -p 2>/dev/null | grep -q libdxrt.so; then
         echo "==> DEEPX DX-M1M: модели .dxnn"
         mkdir -p "$APP_HOME/models/dxnn"
-        cp "$SRC"/models/dxnn/*.dxnn "$SRC"/models/dxnn/manifest.json "$APP_HOME/models/dxnn/"
+        # .tail.onnx/.split.json — выходные слои смешанной точности (считаются на CPU в FP32)
+        rm -f "$APP_HOME"/models/dxnn/*.tail.onnx "$APP_HOME"/models/dxnn/*.split.json
+        cp "$SRC"/models/dxnn/*.dxnn "$SRC"/models/dxnn/*.tail.onnx "$SRC"/models/dxnn/*.split.json \
+           "$SRC"/models/dxnn/manifest.json "$APP_HOME/models/dxnn/"
         [ -e /dev/dxrt0 ] || echo "!! /dev/dxrt0 нет — проверьте драйвер DX-M1M (lsmod | grep dxrt)"
     else
         echo "==> DEEPX DX-M1M: DX-RT не установлен — пропускаю (программа использует NPU RK3588 / CPU)"

@@ -525,3 +525,16 @@ def test_split_model_mixed_precision(monkeypatch, tmp_path):
         Body.nhwc = nhwc
         got = model.run([img])
         assert model.output_names == ["out"] and np.abs(got[0].reshape(-1) - ref.reshape(-1)).max() < 1e-4
+
+
+def test_split_body_without_tail_is_refused(tmp_path):
+    """Тело смешанной модели без хвоста выдаёт промежуточные признаки — загружать его нельзя."""
+    import pytest
+
+    from eyetracker.accel import open_model
+
+    body = tmp_path / "m.dxnn"
+    body.write_bytes(b"x")
+    (tmp_path / "m.split.json").write_text("{}")
+    with pytest.raises(FileNotFoundError):
+        open_model(body)

@@ -49,9 +49,12 @@ SPECS = {
                                note="YuNet, окрестность лица (BGR, 0..255)"),
     "sface_112.dxnn": dict(src="face_recognition_sface_2021dec.onnx", size=(112, 112),
                            note="SFace, выровненное лицо 112×112 (RGB, 0..255)"),
-    "iris_64.dxnn": dict(src="iris_landmark.tflite", size=(64, 64),
+    # split — смешанная точность: узлы хвоста (номер последнего узла тела или список узлов хвоста)
+    # считаются на CPU в FP32, тело — на DX-M1M в INT8 (см. split_model)
+    "iris_64.dxnn": dict(src="iris_landmark.tflite", size=(64, 64), q_pro=True,
+                         split=[*range(107, 123), *range(155, 171)],   # этап 2×2 обеих ветвей
                          note="MediaPipe Iris: глаз 64×64 → контур глаза и радужка (RGB, 0..255; деление на 255 в модели)"),
-    "face_landmarks_256.dxnn": dict(src="face_landmarker.task", size=(256, 256), q_pro=True,
+    "face_landmarks_256.dxnn": dict(src="face_landmarker.task", size=(256, 256), q_pro=True, split=186,
                                     note="478 точек лица, вырезка 256×256 (RGB, 0..255; деление на 255 в модели)"),
 }
 
@@ -514,12 +517,23 @@ def main() -> int:
             # на DX-M1M глаза даёт модель радужки — от модели лица нужны только опорные точки
             inp = prepare_landmarks(args.models / spec["src"], onnx_path, args.tf_python, work, head=True)
             data = calib["landmarks"][0]
+        meta = None
+        if spec.get("split") is not None:
+            body = work / f"{stem}_body.onnx"
+            meta = split_model(onnx_path, spec["split"], body, args.out / f"{stem}.tail.onnx")
+            onnx_path = body
         built = compile_model(args.dxcom, onnx_path, inp, h, w, data, work / "compiled", args.calibration_num,
                               args.q_pro or spec.get("q_pro", False), QAT.get(name) if args.qat else None)
         dst = args.out / name
         shutil.copyfile(built, dst)
-        manifest.setdefault("models", {})[name] = {"sha256": sha256(dst), "source": spec["src"], "note": spec["note"],
-                                    "input": f"uint8 NHWC {h}×{w}×3"}
+        entry = {"sha256": sha256(dst), "source": spec["src"], "note": spec["note"], "input": f"uint8 NHWC {h}×{w}×3"}
+        if meta is not None:
+            split_json = args.out / f"{stem}.split.json"
+            split_json.write_text(json.dumps(meta, ensure_ascii=False, indent=1))
+            tail = args.out / f"{stem}.tail.onnx"
+            entry["tail"] = {"file": tail.name, "sha256": sha256(tail), "split": split_json.name,
+                             "split_sha256": sha256(split_json)}
+        manifest.setdefault("models", {})[name] = entry
         print(f"✓ {dst} ({dst.stat().st_size / 1e6:.1f} МБ)", flush=True)
     manifest_path.write_text(json.dumps(manifest, ensure_ascii=False, indent=2) + "\n")
     print("Готово. Проверка точности — на плате: python3 scripts/dx_check.py")

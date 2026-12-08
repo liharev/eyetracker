@@ -109,6 +109,7 @@ def _photos() -> list:
 
 
 def main() -> int:
+    cv2.setNumThreads(1)       # как в программе (resources.apply_limits): иначе CPU считается за все потоки
     if "--gaze" in sys.argv:
         # --gaze ЛИЦО РАДУЖКА [ЛИЦО РАДУЖКА …] — сравнить пары моделей .dxnn по взгляду
         args = [a for a in sys.argv[sys.argv.index("--gaze") + 1:] if not a.startswith("--")]
