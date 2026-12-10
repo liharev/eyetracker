@@ -210,7 +210,7 @@ git clone <репозиторий> eyetracker && cd eyetracker
 События можно отправлять на сервер — страница «Сервер событий»: адрес, идентификатор устройства
 (`analyzerId`, по умолчанию имя компьютера) и камеры (`cameraId`); какие события отправлять — столбец
 «На сервер» на странице «Уведомления» (по умолчанию события 1–6). Каждое событие — отдельный
-`POST` с JSON:
+`POST` с JSON и заголовком `Analyzer-Id: <analyzerId>`:
 
 ```json
 {"analyzerId": "rock-5t", "eventType": "SCREEN_LOCKED_STRANGER", "cameraId": "camera0",

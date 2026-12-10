@@ -921,8 +921,6 @@ EN = {
         "Each event is sent as a separate HTTP POST request in JSON format. Which events to send is set by the “To Server” column on the “Notifications” page.",
     "Сервер":
         "Server",
-    "Поле analyzerId. Если не задан — имя компьютера.":
-        "The analyzerId field. If empty — the computer name.",
     "Поле cameraId.":
         "The cameraId field.",
     "Отправка":
@@ -953,4 +951,8 @@ EN = {
         "none — the mask field will be empty",
     "выключен":
         "off",
+    "Поле analyzerId и заголовок запроса Analyzer-Id. Латинские буквы, цифры и знаки . _ : @ -; если не задан — имя компьютера.":
+        "The analyzerId field and the Analyzer-Id request header. Latin letters, digits and . _ : @ -; if empty — the computer name.",
+    "Идентификатор устройства — только латинские буквы, цифры и знаки . _ : @ - (он передаётся в заголовке запроса Analyzer-Id).":
+        "The device ID may contain only Latin letters, digits and . _ : @ - (it is sent in the Analyzer-Id request header).",
 }

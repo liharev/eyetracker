@@ -23,7 +23,8 @@ class _Handler(BaseHTTPRequestHandler):
 
     def do_POST(self):  # noqa: N802
         body = self.rfile.read(int(self.headers["Content-Length"]))
-        _Handler.received.append((self.path, self.headers["Content-Type"], json.loads(body)))
+        _Handler.received.append((self.path, self.headers["Content-Type"], json.loads(body),
+                                  self.headers.get("Analyzer-Id")))
         self.send_response(_Handler.status)
         self.end_headers()
         self.wfile.write(b"{}")
@@ -52,6 +53,8 @@ def test_message_format():
     assert server.event_type("system", "something_new") == "SOMETHING_NEW"
     cfg.analyzer_id = ""
     assert server.build_message(cfg, ev)["analyzerId"]          # имя компьютера
+    assert server.valid_analyzer_id("domophone-b22-kpp-2") and server.valid_analyzer_id("")
+    assert not server.valid_analyzer_id("камера 1") and not server.valid_analyzer_id("a b")
 
 
 def test_delivery_routing_and_queue(tmp_path):
@@ -77,6 +80,8 @@ def test_delivery_routing_and_queue(tmp_path):
         assert [r[2]["eventType"] for r in _Handler.received] == ["UNKNOWN_FACE"]
         assert _Handler.received[0][0] == "/bsai/core/analyzer/event"
         assert _Handler.received[0][1].startswith("application/json")
+        # заголовок Analyzer-Id = analyzerId сообщения
+        assert _Handler.received[0][3] == _Handler.received[0][2]["analyzerId"]
         assert sender.queued == 0 and sender.sent == 1
         ok, _ = sender.send_test()
         assert ok and _Handler.received[-1][2]["eventType"] == server.TEST_EVENT_TYPE

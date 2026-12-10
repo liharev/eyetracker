@@ -453,8 +453,11 @@ SECTIONS: List[Tuple[str, str, str, List[HelpItem]]] = [
            "usually on the local network.",
            "server.url", "server_url"),
          H("Идентификатор устройства:",
-           "Поле analyzerId — откуда пришло событие. Если не задан, используется имя компьютера.",
-           "The analyzerId field — where the event came from. If empty, the computer name is used.",
+           "Поле analyzerId — откуда пришло событие; то же значение передаётся в заголовке запроса "
+           "Analyzer-Id. Только латинские буквы, цифры и знаки . _ : @ -. Если не задан, используется имя "
+           "компьютера.",
+           "The analyzerId field — where the event came from; the same value is sent in the Analyzer-Id "
+           "request header. Latin letters, digits and . _ : @ - only. If empty, the computer name is used.",
            "server.analyzer_id", "server_analyzer"),
          H("Идентификатор камеры:",
            "Поле cameraId — камера, на которой зарегистрировано событие.",

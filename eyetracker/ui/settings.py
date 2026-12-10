@@ -539,7 +539,8 @@ class SettingsDialog(QtWidgets.QDialog):
         self.server_analyzer = QtWidgets.QLineEdit()
         self.server_analyzer.setPlaceholderText(socket.gethostname())
         f.addRow(tr("Идентификатор устройства:"), self.server_analyzer)
-        kde.add_hint(f, tr("Поле analyzerId. Если не задан — имя компьютера."))
+        kde.add_hint(f, tr("Поле analyzerId и заголовок запроса Analyzer-Id. Латинские буквы, цифры и знаки "
+                           ". _ : @ -; если не задан — имя компьютера."))
         self.server_camera = QtWidgets.QLineEdit()
         self.server_camera.setPlaceholderText("camera0")
         f.addRow(tr("Идентификатор камеры:"), self.server_camera)
@@ -960,6 +961,11 @@ class SettingsDialog(QtWidgets.QDialog):
                 problem = ("notify", str(exc))
         if problem is None and c.server.enabled and not c.server.url.lower().startswith(("http://", "https://")):
             problem = ("server", tr("Укажите адрес сервера, например http://192.168.52.172:9996/bsai/core/analyzer/event."))
+        if problem is None and c.server.enabled:
+            from ..server import valid_analyzer_id
+            if not valid_analyzer_id(c.server.analyzer_id):
+                problem = ("server", tr("Идентификатор устройства — только латинские буквы, цифры и знаки . _ : @ - "
+                                        "(он передаётся в заголовке запроса Analyzer-Id)."))
         if problem is None and c.lock.method == "custom" and not c.lock.custom_command:
             problem = ("lock", tr("Укажите команду блокировки или выберите способ «Автоматически»."))
         if problem is not None:
@@ -1433,6 +1439,12 @@ class SettingsDialog(QtWidgets.QDialog):
 
     def _test_server(self) -> None:
         cfg = self._collect().server
+        from ..server import valid_analyzer_id
+        if not valid_analyzer_id(cfg.analyzer_id):
+            self._msg("server", kde.MessageWidget.ERROR,
+                      tr("Идентификатор устройства — только латинские буквы, цифры и знаки . _ : @ - "
+                         "(он передаётся в заголовке запроса Analyzer-Id)."))
+            return
         if not cfg.url.lower().startswith(("http://", "https://")):
             self._msg("server", kde.MessageWidget.ERROR,
                       tr("Укажите адрес сервера, например http://192.168.52.172:9996/bsai/core/analyzer/event."))

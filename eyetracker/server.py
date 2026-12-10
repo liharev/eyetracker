@@ -6,7 +6,7 @@
      "payload": {"person_id": "unknown", "temp": "", "mask": false}}
 
 * analyzerId — идентификатор устройства (из настроек; пусто — имя компьютера). В будущем может
-  приходить в файле настроек с сервера.
+  приходить в файле настроек с сервера. Он же передаётся в заголовке запроса «Analyzer-Id».
 * eventType — тип события (EVENT_TYPES), cameraId — идентификатор камеры из настроек.
 * timestamp — время события в миллисекундах от 1970-01-01 UTC (как Date.now() в JavaScript).
 * payload.person_id — имя распознанного лица, «unknown» — лицо не из базы, «» — в событии нет лица
@@ -21,6 +21,7 @@ from __future__ import annotations
 
 import json
 import logging
+import re
 import socket
 import threading
 import time
@@ -77,8 +78,17 @@ def event_type(category: str, etype: str) -> str:
     return EVENT_TYPES.get((category, etype)) or EVENT_TYPES.get(("system", etype)) or etype.upper()
 
 
+# заголовки HTTP — только ASCII: латиница, цифры и несколько знаков, как в «domophone-b22-kpp-2»
+ANALYZER_ID_RE = re.compile(r"^[A-Za-z0-9._:@-]+$")
+
+
 def analyzer_id(cfg) -> str:
     return cfg.analyzer_id or socket.gethostname()
+
+
+def valid_analyzer_id(value: str) -> bool:
+    """Пусто (имя компьютера) или латиница, цифры и знаки . _ : @ - (значение уходит в заголовок HTTP)."""
+    return not value or bool(ANALYZER_ID_RE.match(value))
 
 
 def build_message(cfg, ev) -> dict:
@@ -105,7 +115,8 @@ def post(url: str, message: dict, timeout: float) -> None:
     body = json.dumps(message, ensure_ascii=False).encode("utf-8")
     req = urllib.request.Request(url, data=body, method="POST",
                                  headers={"Content-Type": "application/json; charset=utf-8",
-                                          "Accept": "application/json, */*"})
+                                          "Accept": "application/json, */*",
+                                          "Analyzer-Id": message["analyzerId"]})
     # сервер обычно в локальной сети: системный прокси (http_proxy) не используется
     opener = urllib.request.build_opener(urllib.request.ProxyHandler({}))
     with opener.open(req, timeout=timeout) as resp:
