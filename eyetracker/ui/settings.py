@@ -355,6 +355,8 @@ class SettingsDialog(QtWidgets.QDialog):
         self.eye_gain = dspin(0.5, 5, 0.1, 1)
         f.addRow(tr("Допуск:"), self.zone_margin)
         f.addRow(tr("Коэффициент поворота глаз:"), self.eye_gain)
+        kde.add_hint(f, tr("Только для мониторов, откалиброванных без движений головой; при новой калибровке "
+                           "подбирается сам."))
         self.gaze_live = kde.value_label("—")
         f.addRow(tr("Сейчас:"), self.gaze_live)
         return w
@@ -1047,7 +1049,12 @@ class SettingsDialog(QtWidgets.QDialog):
             lg = eng.latest_gaze()
             if lg is not None:
                 s = lg[1]
-                looked = mon.classify(self._preview_zones(), s.yaw, s.pitch, self.zone_margin.value())
+                backend = getattr(eng, "active_backend", "")
+                zones = [z.for_backend(backend) for z in self._preview_zones()]
+                looked = mon.classify_sample(zones, s, self.zone_margin.value())
+                # углы — в системе выбранного монитора (у его зоны может быть своя модель глаза)
+                sel = next((z for z in zones if z.key == self._selected_monitor()), None)
+                yaw, pitch = sel.angles(s) if sel is not None else (s.yaw, s.pitch)
                 if looked is None:
                     where = tr("мимо мониторов")
                 elif looked.enabled:
@@ -1056,7 +1063,7 @@ class SettingsDialog(QtWidgets.QDialog):
                     where = tr("на исключённом мониторе {name}", name=looked.label)
                 self.gaze_live.setText(
                     tr("по горизонтали {yaw:+.1f}°, по вертикали {pitch:+.1f}° — {where}{closed}",
-                       yaw=s.yaw, pitch=s.pitch, where=where,
+                       yaw=yaw, pitch=pitch, where=where,
                        closed=tr(" (глаза закрыты)") if s.eyes_closed else ""))
         elif cur == "notify" and self.app.scheduler.next_run:
             self.sched_next.setText(self.app.scheduler.next_run.strftime("%Y-%m-%d %H:%M"))
@@ -1276,6 +1283,7 @@ class SettingsDialog(QtWidgets.QDialog):
             d.zone_pitch_max
         mc.calibrated = False
         mc.accel_zones = {}
+        mc.eye = []
         self._refresh_monitor_items()
         self._monitor_selected()
 

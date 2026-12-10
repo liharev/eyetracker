@@ -332,10 +332,6 @@ EN = {
     "Мониторы": "Monitors",
     "Конфигурация мониторов: {n} — {names}.": "Monitor configuration: {n} — {names}.",
     "Изменилась конфигурация мониторов: {n} — {names}": "The monitor configuration changed: {n} — {names}",
-    "Для правильного контроля взгляда выполните калибровку каждого монитора, на котором контролируется взгляд "
-    "({n}): на каждом мониторе по очереди появятся 5 точек, около 15 секунд на монитор.":
-        "For correct gaze control, calibrate each monitor where the gaze is monitored ({n}): 5 dots will "
-        "appear on each monitor in turn, about 15 seconds per monitor.",
     "Позже": "Later",
     "Выполнена калибровка взгляда: {names}": "Gaze calibration completed: {names}",
     "Пока калибровка не выполнена, контроль взгляда приостановлен.":
@@ -718,8 +714,6 @@ EN = {
         "Camera image",
     "Звуковые файлы":
         "Sound files",
-    "Калибровка взгляда\n\nСядьте в обычное рабочее положение и смотрите на появляющиеся точки — так же, как при работе.\nЧтобы отменить калибровку, нажмите Esc.":
-        "Gaze Calibration\n\nSit in your usual working position and look at the dots as they appear — the same way you do while working.\nTo cancel the calibration, press Esc.",
     "Общее состояние: {state}.":
         "Overall status: {state}.",
     "Цвет шкалы: зелёный — норма, оранжевый — повышенная нагрузка, красный — высокая. Данные обновляются раз в секунду, пока открыта эта страница.":
@@ -955,4 +949,37 @@ EN = {
         "The analyzerId field and the Analyzer-Id request header. Latin letters, digits and . _ : @ -; if empty — the computer name.",
     "Идентификатор устройства — только латинские буквы, цифры и знаки . _ : @ - (он передаётся в заголовке запроса Analyzer-Id).":
         "The device ID may contain only Latin letters, digits and . _ : @ - (it is sent in the Analyzer-Id request header).",
+    # ------------------------------------------------------------ калибровка с движением головы
+    "Для правильного контроля взгляда выполните калибровку каждого монитора, на котором контролируется взгляд ({n}): сначала около 20 секунд движений головой по образцу на экране, затем на каждом мониторе по очереди 5 точек, около 15 секунд на монитор.":
+        "For correct gaze monitoring, calibrate each monitor where the gaze is monitored ({n}): first about 20 seconds of head movements following the example on the screen, then 5 dots on each monitor in turn, about 15 seconds per monitor.",
+    "Не удалось определить взгляд: лицо не найдено или плохо освещено.":
+        "Could not determine the gaze: the face was not found or is poorly lit.",
+    "Смотрите, как двигаться":
+        "Watch How to Move",
+    "Попробуем ещё раз.":
+        "Let’s try again.",
+    "Калибровка взгляда":
+        "Gaze Calibration",
+    "Сначала — движения головой: смотрите на точку в центре и повторяйте движения фигуры под ней.\nПотом — 5 точек на экране: просто смотрите на них.":
+        "First — head movements: look at the dot in the center and repeat the movements of the figure below it.\nThen — 5 dots on the screen: just look at them.",
+    "Сядьте в обычное рабочее положение и смотрите на появляющиеся точки — так же, как при работе.":
+        "Sit in your usual working position and look at the dots as they appear — the same way you do while working.",
+    "Чтобы отменить калибровку, нажмите Esc.":
+        "To cancel the calibration, press Esc.",
+    "Поворачивайте голову влево и вправо":
+        "Turn your head left and right",
+    "Наклоняйте голову к левому и правому плечу":
+        "Tilt your head to the left and right shoulder",
+    "Кивайте: голову вверх и вниз":
+        "Nod: head up and down",
+    "Глаза — всё время на точке":
+        "Keep your eyes on the dot all the time",
+    "Осталось {n} с":
+        "{n} s left",
+    "Голова почти не двигалась. Повторяйте движения за фигурой на экране — поворот, наклон к плечам и кивок, — не сводя глаз с точки.":
+        "The head barely moved. Repeat the movements of the figure on the screen — turn, tilt to the shoulders and nod — without taking your eyes off the dot.",
+    "Взгляд уходил с точки. Двигайте только головой, а глазами всё время смотрите на точку.":
+        "The gaze left the dot. Move only your head and keep your eyes on the dot all the time.",
+    "Только для мониторов, откалиброванных без движений головой; при новой калибровке подбирается сам.":
+        "Only for monitors calibrated without head movements; a new calibration finds it automatically.",
 }

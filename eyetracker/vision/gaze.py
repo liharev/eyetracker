@@ -11,6 +11,14 @@
     pitch > 0 — взгляд выше камеры (экран находится НИЖЕ камеры, т.е. pitch < 0).
 Вырезка лица выравнивается по линии глаз, а результат поворачивается обратно в
 систему координат кадра, поэтому наклон головы набок не искажает оценку.
+
+Модель глаза (версия 1.9). Поворот глаз по положению радужки разные модели и камеры видят по-разному:
+у части людей он занижен в 3–4 раза, и когда голова поворачивается, а глаза удерживают точку, взгляд
+«уезжает». Поэтому калибровка начинается с шага «смотрите на точку и повторяйте движения головы»: по
+нему подбираются усиление по горизонтали и вертикали и исходное положение радужки по вертикали
+(fit_eye_model) так, чтобы направление взгляда не менялось при движении головы. Поворот глаз и головы
+при этом складываются как вращения (gaze_angles). Подобранная модель хранится вместе с зоной монитора;
+зоны прежних калибровок по-прежнему сравниваются со старой формулой (yaw/pitch образца).
 """
 from __future__ import annotations
 
@@ -42,6 +50,72 @@ class GazeSample:
     eye_pitch: float = 0.0
     eyes_closed: bool = False
     method: str = "head"
+    # исходные величины для пересчёта по модели глаза: (поворот головы в выровненной вырезке yaw, pitch;
+    # смещение радужки по горизонтали h и вертикали v — доли ширины глаза; наклон головы, рад)
+    raw: Optional[Tuple[float, float, float, float, float]] = None
+
+
+EyeModel = Tuple[float, float, float]      # (усиление по горизонтали, по вертикали, исходное v)
+
+
+def _vec(yaw: np.ndarray, pitch: np.ndarray) -> np.ndarray:
+    y, p = np.radians(yaw), np.radians(pitch)
+    return np.stack([np.sin(y) * np.cos(p), np.sin(p), np.cos(y) * np.cos(p)], -1)
+
+
+def gaze_angles(raw, eye: EyeModel) -> Tuple[np.ndarray, np.ndarray]:
+    """Направление взгляда по модели глаза: поворот глаза в системе головы, затем поворот головы, затем
+    наклон. raw — (N, 5) или (5,); результат — (yaw, pitch) в градусах в системе кадра."""
+    r = np.atleast_2d(np.asarray(raw, np.float64))
+    hy, hp, h, v, roll = (r[:, i] for i in range(5))
+    kx, ky, v0 = eye
+    ey = np.degrees(np.arcsin(np.clip(h * kx, -1, 1)))
+    ep = -np.degrees(np.arcsin(np.clip((v - v0) * ky, -1, 1)))
+    e = _vec(ey, ep)                                          # глаз в системе головы
+    y, p = np.radians(hy), np.radians(hp)
+    cy, sy, cp, sp = np.cos(y), np.sin(y), np.cos(p), np.sin(p)
+    # R = Ry(yaw) · Rx(pitch): «вперёд» головы (0, 0, 1) → направление головы
+    x1 = e[:, 0]
+    y1 = cp * e[:, 1] + sp * e[:, 2]
+    z1 = -sp * e[:, 1] + cp * e[:, 2]
+    gx, gy, gz = cy * x1 + sy * z1, y1, -sy * x1 + cy * z1
+    # из выровненной вырезки — в систему кадра (как unroll)
+    c, s_ = np.cos(roll), np.sin(roll)
+    fx, fy = c * gx + s_ * gy, -s_ * gx + c * gy
+    return np.degrees(np.arctan2(fx, gz)), np.degrees(np.arcsin(np.clip(fy, -1, 1)))
+
+
+def _spread(a: np.ndarray) -> float:
+    """Устойчивый разброс (MAD × 1,4826): единичные промахи модели не влияют."""
+    return float(np.median(np.abs(a - np.median(a))) * 1.4826)
+
+
+MIN_HEAD_MOTION = {"yaw": 8.0, "pitch": 5.0, "roll": 8.0}     # размах движения головы, градусы
+
+
+def head_motion(raws) -> dict:
+    """Размах движения головы (10–90 перцентиль) по образцам шага с движением головы."""
+    r = np.asarray(raws, np.float64)
+    rng = lambda a: float(np.percentile(a, 90) - np.percentile(a, 10))  # noqa: E731
+    # поворот и кивок — в системе кадра, без учёта глаз
+    yaw, pitch = gaze_angles(np.c_[r[:, :2], np.zeros((len(r), 2)), r[:, 4]], (1.0, 1.0, 0.0))
+    return {"yaw": rng(yaw), "pitch": rng(pitch), "roll": rng(np.degrees(r[:, 4]))}
+
+
+def fit_eye_model(raws) -> Tuple[EyeModel, float, float]:
+    """Модель глаза, при которой взгляд на неподвижную точку не меняется при движении головы.
+    → (модель, разброс по горизонтали, разброс по вертикали после подбора, градусы)."""
+    r = np.asarray(raws, np.float64)
+    gains = np.arange(1.5, 14.01, 0.25)
+    v_med = float(np.median(r[:, 3]))
+    v0s = v_med + np.arange(-0.04, 0.0401, 0.005)
+    kx, ky, v0 = 2.5, 2.5, v_med
+    for _ in range(3):               # покоординатный поиск: усиление по горизонтали, по вертикали, исходное v
+        kx = min(gains, key=lambda k: _spread(gaze_angles(r, (k, ky, v0))[0]))
+        ky = min(gains, key=lambda k: _spread(gaze_angles(r, (kx, k, v0))[1]))
+        v0 = min(v0s, key=lambda v: sum(_spread(a) for a in gaze_angles(r, (kx, ky, v))))
+    yaw, pitch = gaze_angles(r, (kx, ky, v0))
+    return (float(kx), float(ky), float(v0)), _spread(yaw), _spread(pitch)
 
 
 @dataclass
@@ -53,6 +127,14 @@ class GazeZone:
     margin: float = 0.0
     backend: str = ""          # на каком ускорителе получена калибровкой (rk / dx / cpu)
     alt: dict = field(default_factory=dict, compare=False)   # {ускоритель: GazeZone} той же калибровки
+    eye: Optional[EyeModel] = None      # модель глаза калибровки; None — прежняя формула (yaw/pitch образца)
+
+    def angles(self, s: "GazeSample") -> Tuple[float, float]:
+        """Углы образца в системе этой зоны."""
+        if self.eye is not None and s.raw is not None:
+            y, p = gaze_angles(s.raw, self.eye)
+            return float(y[0]), float(p[0])
+        return s.yaw, s.pitch
 
     def contains(self, yaw: float, pitch: float) -> bool:
         m = self.margin
@@ -175,11 +257,23 @@ class GazeEstimator:
         from .landmarks import head_angles
 
         head_yaw, head_pitch = head_angles(rot)
-        s = self.compose(pts[:, :2].astype(np.float64), head_yaw, head_pitch, self.eye_gain)
+        p2 = pts[:, :2].astype(np.float64)
+        s = self.compose(p2, head_yaw, head_pitch, self.eye_gain)
+        s.raw = (head_yaw, head_pitch, *self.iris_offsets(p2), roll)
         s.yaw, s.pitch = unroll(s.yaw, s.pitch, roll)
         s.head_yaw, s.head_pitch = unroll(s.head_yaw, s.head_pitch, roll)
         s.method = self.method
         return s
+
+    @classmethod
+    def iris_offsets(cls, pts: np.ndarray) -> Tuple[float, float]:
+        """Смещение радужки (h, v) обоих глаз с весом по ширине глаза."""
+        ha, va, _, wa = cls.eye_metrics(pts, _EYE_A)
+        hb, vb, _, wb = cls.eye_metrics(pts, _EYE_B)
+        w = wa + wb
+        if w <= 0:
+            return 0.0, 0.0
+        return (ha * wa + hb * wb) / w, (va * wa + vb * wb) / w
 
     @staticmethod
     def eye_metrics(pts: np.ndarray, idx) -> Tuple[float, float, float, float]:

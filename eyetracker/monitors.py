@@ -53,6 +53,10 @@ class MonitorZone:
         z = self.alt.get(backend)
         return self if z is None else MonitorZone(self.key, self.label, z, self.enabled, self.calibrated, self.alt)
 
+    def angles(self, sample) -> tuple:
+        """Углы образца взгляда в системе зоны (с её моделью глаза, если она есть)."""
+        return self.zone.angles(sample)
+
     def distance(self, yaw: float, pitch: float) -> float:
         """Расстояние (в градусах) от направления взгляда до зоны; 0 — внутри зоны."""
         z = self.zone
@@ -69,28 +73,39 @@ class Resolution:
     screens: List[ScreenInfo] = field(default_factory=list)
 
 
+def _eye(values) -> Optional[tuple]:
+    try:
+        kx, ky, v0 = (float(x) for x in values)
+    except (TypeError, ValueError):
+        return None
+    return (kx, ky, v0) if kx > 0 and ky > 0 else None
+
+
 def zone_of(mc: MonitorConfig, margin: float = 0.0) -> GazeZone:
-    return GazeZone(mc.yaw_min, mc.yaw_max, mc.pitch_min, mc.pitch_max, margin)
+    return GazeZone(mc.yaw_min, mc.yaw_max, mc.pitch_min, mc.pitch_max, margin, eye=_eye(mc.eye))
 
 
 def accel_zones_of(mc: MonitorConfig) -> Dict[str, GazeZone]:
     out = {}
     for backend, v in (mc.accel_zones or {}).items():
         try:
-            a, b, c, d = (float(x) for x in v)
+            vals = [float(x) for x in v]
+            a, b, c, d = vals[:4]
         except (TypeError, ValueError):
             continue
         if a < b and c < d:
-            out[str(backend)] = GazeZone(a, b, c, d)
+            out[str(backend)] = GazeZone(a, b, c, d, eye=_eye(vals[4:7]) if len(vals) >= 7 else None)
     return out
 
 
 def store_calibration(mc: MonitorConfig, zone: GazeZone) -> None:
     """Записать результат калибровки: основная зона + зоны на всех ускорителях, где оценивался взгляд."""
     mc.yaw_min, mc.yaw_max, mc.pitch_min, mc.pitch_max = zone.yaw_min, zone.yaw_max, zone.pitch_min, zone.pitch_max
+    mc.eye = [round(x, 4) for x in zone.eye] if zone.eye else []
     mc.accel_zones = {}
     for backend, z in ([(zone.backend, zone)] if zone.backend else []) + list(zone.alt.items()):
-        mc.accel_zones[backend] = [round(z.yaw_min, 2), round(z.yaw_max, 2), round(z.pitch_min, 2), round(z.pitch_max, 2)]
+        mc.accel_zones[backend] = [round(z.yaw_min, 2), round(z.yaw_max, 2), round(z.pitch_min, 2),
+                                   round(z.pitch_max, 2)] + ([round(x, 4) for x in z.eye] if z.eye else [])
 
 
 def calibration_valid(mc: Optional[MonitorConfig], s: ScreenInfo) -> bool:
@@ -153,6 +168,16 @@ def classify(zones: List[MonitorZone], yaw: float, pitch: float, margin: float) 
     best, best_d = None, None
     for z in zones:
         d = z.distance(yaw, pitch)
+        if d <= margin and (best_d is None or d < best_d or (d == best_d and z.enabled and not best.enabled)):
+            best, best_d = z, d
+    return best
+
+
+def classify_sample(zones: List[MonitorZone], sample, margin: float) -> Optional[MonitorZone]:
+    """Как classify, но углы образца считаются для каждой зоны по её модели глаза."""
+    best, best_d = None, None
+    for z in zones:
+        d = z.distance(*z.angles(sample))
         if d <= margin and (best_d is None or d < best_d or (d == best_d and z.enabled and not best.enabled)):
             best, best_d = z, d
     return best

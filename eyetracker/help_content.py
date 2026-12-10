@@ -186,23 +186,31 @@ SECTIONS: List[Tuple[str, str, str, List[HelpItem]]] = [
            " must be repeated after a resolution change.",
            "gaze.monitors", "monitor_list"),
          H("Калибровать все…",
-           "Калибровка каждого отмеченного монитора по очереди: на мониторе появляются 5 точек (центр и "
-           "углы), на которые нужно посмотреть, около 15 секунд на монитор. Выполняйте сидя в обычном рабочем"
-           " положении; затем нажмите «Применить». Калибровка, предложенная программой после изменения "
+           "Калибровка каждого отмеченного монитора по очереди. Сначала — около 20 секунд движений головой: "
+           "в центре экрана точка, под ней — фигура, которая поворачивает голову, наклоняет её к плечам и "
+           "кивает; повторяйте движения, не сводя глаз с точки. По этим кадрам программа узнаёт, как ваши "
+           "глаза поворачиваются, когда двигается голова, — тогда наклон или поворот головы при взгляде на "
+           "экран не включает рамку. Затем на каждом мониторе появляются 5 точек (центр и углы), на которые "
+           "нужно посмотреть, около 15 секунд на монитор. Выполняйте сидя в обычном рабочем положении; затем "
+           "нажмите «Применить». Калибровка, предложенная программой после изменения "
            "мониторов, сохраняется сразу. Если установлена плата DX-M1M и включён перенос работы на неё, "
            "взгляд во время калибровки оценивается сразу на обоих ускорителях и для каждого сохраняется своя "
            "зона: DX-M1M считает в INT8, и его углы взгляда смещены на 2–3° относительно встроенного NPU. "
            "Ручная правка зоны действует на оба ускорителя.",
-           "Calibrates each checked monitor in turn: 5 dots (center and corners) appear on the monitor for "
-           "you to look at, about 15 seconds per monitor. Do it sitting in your usual working position; then "
-           "press “Apply”. Calibration offered by the program after a monitor change is saved immediately. If"
+           "Calibrates each checked monitor in turn. First — about 20 seconds of head movements: a dot in the "
+           "center of the screen and a figure below it that turns its head, tilts it to the shoulders and "
+           "nods; repeat the movements without taking your eyes off the dot. From these frames the program "
+           "learns how your eyes rotate when the head moves, so that tilting or turning the head while looking "
+           "at the screen does not show the border. Then 5 dots (center and corners) appear on each monitor "
+           "for you to look at, about 15 seconds per monitor. Do it sitting in your usual working position; "
+           "then press “Apply”. Calibration offered by the program after a monitor change is saved immediately. If"
            " a DX-M1M board is installed and moving work to it is enabled, gaze is estimated on both "
            "accelerators at once during calibration and each gets its own zone: the DX-M1M computes in INT8 "
            "and its gaze angles are offset by 2–3° from the built-in NPU. A manual zone edit applies to both "
            "accelerators."),
          H("Калибровать выбранный…",
-           "Калибровка только монитора, выбранного в списке.",
-           "Calibrates only the monitor selected in the list."),
+           "Калибровка только монитора, выбранного в списке (тоже с движениями головой в начале).",
+           "Calibrates only the monitor selected in the list (also starting with head movements)."),
          H("Сбросить калибровку",
            "Возвращает выбранному монитору зону по умолчанию и снимает отметку «откалиброван».",
            "Returns the selected monitor to the default zone and clears its “calibrated” status."),
@@ -234,10 +242,12 @@ SECTIONS: List[Tuple[str, str, str, List[HelpItem]]] = [
            "will not be noticed.",
            "gaze.zone_margin", "zone_margin", unit="°"),
          H("Коэффициент поворота глаз:",
-           "Насколько смещение радужки переводится в поворот взгляда. Менять обычно не нужно — калибровка "
-           "учитывает особенности пользователя.",
-           "How strongly the iris displacement translates into gaze rotation. Usually there is no need to "
-           "change it — calibration accounts for the user's specifics.",
+           "Насколько смещение радужки переводится в поворот взгляда — только для мониторов, откалиброванных "
+           "без движений головой (до версии 1.9). При калибровке с движениями головой коэффициент "
+           "подбирается сам — отдельно по горизонтали и вертикали и для каждого ускорителя.",
+           "How strongly the iris displacement translates into gaze rotation — only for monitors calibrated "
+           "without head movements (before version 1.9). Calibration with head movements finds the factor "
+           "itself — separately horizontally and vertically and for each accelerator.",
            "gaze.eye_gain", "eye_gain"),
          H("Сейчас:",
            "Текущие углы взгляда и монитор, на который он направлен (или «мимо мониторов») — удобно для "

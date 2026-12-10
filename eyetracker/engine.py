@@ -604,7 +604,7 @@ class Engine:
                         self._latest_gaze = (now, sample)
                     if self.calibration_mode:
                         self._alt_gaze(frame, target.row, now)
-                    looked = mon.classify(zones, sample.yaw, sample.pitch, cfg.gaze.zone_margin)
+                    looked = mon.classify_sample(zones, sample, cfg.gaze.zone_margin)
                     on_screen = looked is not None and looked.enabled
                     self.status.gaze_monitor = looked.label if looked is not None else ""
                     if sample.eyes_closed and cfg.gaze.eyes_closed_is_away:

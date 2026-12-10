@@ -124,6 +124,9 @@ class MonitorConfig:
     # pitch_max], "dx": [...]}): у DX-M1M (INT8) углы взгляда немного смещены относительно встроенного
     # NPU (FP16), поэтому у каждого ускорителя своя зона. Пусто — для всех действует зона выше.
     accel_zones: Dict[str, List[float]] = field(default_factory=dict)
+    # модель глаза основной зоны [усиление по горизонтали, по вертикали, исходное v] — если калибровка
+    # была с шагом «движение головы» (версия 1.9); у зон в accel_zones она идёт 5–7-м числом
+    eye: List[float] = field(default_factory=list)
 
 
 @dataclass

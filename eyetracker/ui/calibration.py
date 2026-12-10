@@ -1,12 +1,22 @@
-"""Калибровка зоны «взгляд на экран»: пользователь по очереди смотрит на 5 точек экрана."""
+"""Калибровка взгляда.
+
+1. Движение головы (только в первом окне последовательности): в центре — точка, под ней — анимированная
+   голова, которая поворачивается, наклоняется к плечам и кивает, не сводя глаз с точки. Человек повторяет
+   движения; по этим кадрам подбирается модель глаза (vision.gaze.fit_eye_model) — тогда поворот головы
+   при взгляде на ту же точку не уводит взгляд из зоны.
+2. Пять точек на каждом мониторе: из них — зона «взгляд на этот монитор» в системе модели глаза.
+"""
 from __future__ import annotations
 
+import math
 import statistics
 from typing import Dict, List, Optional, Tuple
 
+import numpy as np
+
 from ..i18n import tr
 from ..qt import Qt, QtCore, QtGui, QtWidgets, Signal
-from ..vision.gaze import GazeZone
+from ..vision.gaze import MIN_HEAD_MOTION, GazeZone, fit_eye_model, gaze_angles, head_motion
 from . import kde
 
 # Доли ширины/высоты экрана
@@ -15,11 +25,28 @@ SETTLE_MS = 1300
 COLLECT_MS = 2000
 MIN_SAMPLES = 3
 
+# Шаг «движение головы»: (вид движения, амплитуда в градусах); каждое — 1,5 качания с периодом HEAD_PERIOD
+HEAD_MOTIONS = [("turn", 20.0), ("tilt", 18.0), ("nod", 12.0)]
+HEAD_PERIOD = 3.0
+HEAD_STEP_S = HEAD_PERIOD * 1.5
+HEAD_INTRO_MS = 3500           # показ движения до начала записи
+HEAD_ATTEMPTS = 2
+MIN_HEAD_SAMPLES = 20
+MAX_FIT_SPREAD = 7.0           # градусы: больший разброс — взгляд не удерживался на точке
+
+
+def head_pose_at(t: float) -> Tuple[str, float, float, float]:
+    """Положение анимированной головы через t секунд: (движение, поворот, наклон, кивок), градусы."""
+    i = min(len(HEAD_MOTIONS) - 1, int(t // HEAD_STEP_S))
+    kind, amp = HEAD_MOTIONS[i]
+    a = amp * math.sin(2 * math.pi * (t - i * HEAD_STEP_S) / HEAD_PERIOD)
+    return kind, a if kind == "turn" else 0.0, a if kind == "tilt" else 0.0, a if kind == "nod" else 0.0
+
 
 class CalibrationWindow(QtWidgets.QWidget):
     calibrated = Signal(object)
 
-    def __init__(self, engine, margin: float, screen=None, title: str = ""):
+    def __init__(self, engine, margin: float, screen=None, title: str = "", eye_models: Optional[dict] = None):
         super().__init__(None, Qt.WindowType.FramelessWindowHint | Qt.WindowType.WindowStaysOnTopHint)
         self.engine = engine
         self.margin = margin
@@ -28,17 +55,25 @@ class CalibrationWindow(QtWidgets.QWidget):
         self.setCursor(Qt.CursorShape.BlankCursor)
         self.idx = -1
         self.phase = "intro"
-        self.samples: List[Tuple[float, float]] = []
-        self.results: List[Tuple[float, float]] = []
-        # оценки взгляда на других ускорителях (параллельно, на тех же кадрах): {ускоритель: [...]}
-        self.samples_alt: Dict[str, List[Tuple[float, float]]] = {}
-        self.results_alt: Dict[str, List[Tuple[float, float]]] = {}
-        self._last_alt: Dict[str, float] = {}
+        # модели глаза по ускорителям: даны (следующий монитор) или будут подобраны на шаге «движение головы»
+        self.eye_models: Dict[str, tuple] = dict(eye_models or {})
+        self.head_step = eye_models is None
+        self._attempt = 0
+        self._head_t0 = 0.0
+        self._head_raw: Dict[str, list] = {}
+        self._notice = ""
+        # образцы точек: исходные величины для пересчёта по модели глаза и углы по прежней формуле
+        self.samples: Dict[str, list] = {}
+        self.results: Dict[str, List[list]] = {}
+        self._last_t: Dict[str, float] = {}
         self.error = ""
-        self._collect_from = 0.0
         self._timer = QtCore.QTimer(self)
         self._timer.timeout.connect(self._poll)
+        self._anim = QtCore.QTimer(self)
+        self._anim.setInterval(33)
+        self._anim.timeout.connect(self.update)
 
+    # ---------------------------------------------------------------- запуск
     def start(self) -> None:
         self.engine.calibration_mode = True
         screen = self.target_screen or QtGui.QGuiApplication.primaryScreen()
@@ -49,30 +84,101 @@ class CalibrationWindow(QtWidgets.QWidget):
         self.showFullScreen()
         self.raise_()
         self.activateWindow()
-        QtCore.QTimer.singleShot(2500, self._next_point)
+        QtCore.QTimer.singleShot(2500, self._head_intro if self.head_step else self._next_point)
 
     def keyPressEvent(self, ev):  # noqa: N802
         if ev.key() == Qt.Key.Key_Escape:
             self._finish(None, tr("Калибровка отменена"))
 
+    def _now(self) -> float:
+        return QtCore.QDateTime.currentMSecsSinceEpoch() / 1000.0
+
+    def _fresh(self) -> Dict[str, object]:
+        """Новые образцы взгляда (основной ускоритель и параллельные) с открытыми глазами."""
+        out = {}
+        latest = self.engine.latest_gaze()
+        cand = {"": latest} if latest else {}
+        fn = getattr(self.engine, "latest_gaze_alt", None)
+        cand.update(fn() if fn else {})
+        for b, (t, s) in cand.items():
+            key = b or getattr(self.engine, "active_backend", "")
+            if t != self._last_t.get(key) and not s.eyes_closed:
+                self._last_t[key] = t
+                out[key] = s
+        return out
+
+    # ---------------------------------------------------------------- движение головы
+    def _head_intro(self) -> None:
+        if self.phase == "done":
+            return
+        self.phase = "head_intro"
+        self._head_t0 = self._now()
+        self._anim.start()
+        QtCore.QTimer.singleShot(HEAD_INTRO_MS, self._head_start)
+
+    def _head_start(self) -> None:
+        if self.phase == "done":
+            return
+        self.phase = "head"
+        self._head_t0 = self._now()
+        self._head_raw = {}
+        self._fresh()                       # пропустить образцы, полученные до начала записи
+        self._timer.start(50)
+        QtCore.QTimer.singleShot(int(HEAD_STEP_S * len(HEAD_MOTIONS) * 1000), self._head_end)
+
+    def _head_end(self) -> None:
+        if self.phase == "done":
+            return
+        self._timer.stop()
+        main = getattr(self.engine, "active_backend", "")
+        models, problem = {}, ""
+        for b, raws in self._head_raw.items():
+            if len(raws) < MIN_HEAD_SAMPLES:
+                continue
+            motion = head_motion(raws)
+            short = [k for k, v in MIN_HEAD_MOTION.items() if motion[k] < v]
+            if short:
+                if b == main:
+                    problem = tr("Голова почти не двигалась. Повторяйте движения за фигурой на экране — "
+                                 "поворот, наклон к плечам и кивок, — не сводя глаз с точки.")
+                continue
+            model, sy, sp = fit_eye_model(raws)
+            if max(sy, sp) > MAX_FIT_SPREAD:
+                if b == main:
+                    problem = tr("Взгляд уходил с точки. Двигайте только головой, а глазами всё время "
+                                 "смотрите на точку.")
+                continue
+            models[b] = model
+        if main not in models and not problem:
+            problem = tr("Не удалось определить взгляд: лицо не найдено или плохо освещено.")
+        if problem:
+            self._attempt += 1
+            if self._attempt >= HEAD_ATTEMPTS:
+                self._finish(None, problem)
+                return
+            self._notice = problem + "\n" + tr("Попробуем ещё раз.")
+            self.phase = "head_retry"
+            self.update()
+            QtCore.QTimer.singleShot(4500, self._head_intro)
+            return
+        self.eye_models = models
+        self._anim.stop()
+        self._notice = ""
+        self._next_point()
+
+    # ---------------------------------------------------------------- пять точек
     def _next_point(self) -> None:
         if self.phase == "done":
             return
         self.idx += 1
         if self.idx >= len(POINTS):
             try:
-                zone = GazeZone.from_points(self.results, self.margin)
-                zone.backend = getattr(self.engine, "active_backend", "")
-                for b, pts in self.results_alt.items():
-                    if len(pts) == len(POINTS):          # ускоритель видел все точки — у него своя зона
-                        zone.alt[b] = GazeZone.from_points(pts, self.margin)
-                self._finish(zone, "")
+                self._finish(self._make_zone(), "")
             except ValueError as exc:
                 self._finish(None, str(exc))
             return
         self.phase = "settle"
-        self.samples = []
-        self.samples_alt = {}
+        self.samples = {}
         self.update()
         QtCore.QTimer.singleShot(SETTLE_MS, self._begin_collect)
 
@@ -80,54 +186,70 @@ class CalibrationWindow(QtWidgets.QWidget):
         if self.phase == "done":
             return
         self.phase = "collect"
-        self._collect_from = QtCore.QDateTime.currentMSecsSinceEpoch()
-        latest = self.engine.latest_gaze()
-        self._last_t = latest[0] if latest else -1.0
-        self._last_alt = {b: t for b, (t, _) in self._alt().items()}
+        self._fresh()
         self._timer.start(50)
         QtCore.QTimer.singleShot(COLLECT_MS, self._end_collect)
         self.update()
 
     def _poll(self) -> None:
-        latest = self.engine.latest_gaze()
-        if latest and latest[0] != self._last_t:
-            self._last_t = latest[0]
-            s = latest[1]
-            if not s.eyes_closed:
-                self.samples.append((s.yaw, s.pitch))
-        for b, (t, s) in self._alt().items():
-            if t != self._last_alt.get(b) and not s.eyes_closed:
-                self._last_alt[b] = t
-                self.samples_alt.setdefault(b, []).append((s.yaw, s.pitch))
-
-    def _alt(self) -> dict:
-        fn = getattr(self.engine, "latest_gaze_alt", None)
-        return fn() if fn else {}
+        for b, s in self._fresh().items():
+            if self.phase == "head":
+                if s.raw is not None:
+                    self._head_raw.setdefault(b, []).append(s.raw)
+            elif self.phase == "collect":
+                self.samples.setdefault(b, []).append(s)
 
     def _end_collect(self) -> None:
         if self.phase == "done":
             return
         self._timer.stop()
-        if len(self.samples) < MIN_SAMPLES:
+        main = getattr(self.engine, "active_backend", "")
+        if len(self.samples.get(main, [])) < MIN_SAMPLES:
             self._finish(None, tr("Не удалось определить взгляд: лицо не найдено или плохо освещено. "
                                   "Сядьте перед камерой и повторите."))
             return
-        self.results.append((statistics.median(s[0] for s in self.samples),
-                             statistics.median(s[1] for s in self.samples)))
-        for b, smp in self.samples_alt.items():
+        for b, smp in self.samples.items():
             if len(smp) >= MIN_SAMPLES:
-                self.results_alt.setdefault(b, []).append((statistics.median(x[0] for x in smp),
-                                                           statistics.median(x[1] for x in smp)))
+                self.results.setdefault(b, []).append(smp)
         self._next_point()
+
+    def _point_angles(self, b: str, smp) -> Tuple[float, float]:
+        """Взгляд на точку: медиана по образцам — по модели глаза ускорителя или по прежней формуле."""
+        eye = self.eye_models.get(b)
+        raws = [s.raw for s in smp if s.raw is not None]
+        if eye is not None and len(raws) >= MIN_SAMPLES:
+            y, p = gaze_angles(raws, eye)
+            return float(np.median(y)), float(np.median(p))
+        return statistics.median(s.yaw for s in smp), statistics.median(s.pitch for s in smp)
+
+    def _make_zone(self) -> GazeZone:
+        main = getattr(self.engine, "active_backend", "")
+        zones = {}
+        for b, points in self.results.items():
+            if len(points) != len(POINTS):
+                continue                         # ускоритель видел не все точки — без своей зоны
+            z = GazeZone.from_points([self._point_angles(b, smp) for smp in points], self.margin)
+            if self.eye_models.get(b) is not None and all(
+                    sum(1 for s in smp if s.raw is not None) >= MIN_SAMPLES for smp in points):
+                z.eye = self.eye_models[b]
+            zones[b] = z
+        if main not in zones:
+            raise ValueError(tr("Недостаточно точек калибровки"))
+        zone = zones.pop(main)
+        zone.backend = main
+        zone.alt = zones
+        return zone
 
     def _finish(self, zone: Optional[GazeZone], error: str) -> None:
         self.phase = "done"
         self._timer.stop()
+        self._anim.stop()
         self.engine.calibration_mode = False
         self.error = error
         self.close()
         self.calibrated.emit(zone)
 
+    # ---------------------------------------------------------------- рисование
     def paintEvent(self, ev):  # noqa: N802
         p = QtGui.QPainter(self)
         p.setRenderHint(QtGui.QPainter.RenderHint.Antialiasing)
@@ -138,30 +260,128 @@ class CalibrationWindow(QtWidgets.QWidget):
         f.setPixelSize(max(18, self.height() // 40))
         p.setFont(f)
         if self.phase == "intro":
-            text = tr("Калибровка взгляда\n\nСядьте в обычное рабочее положение и смотрите на появляющиеся "
-                      "точки — так же, как при работе.\nЧтобы отменить калибровку, нажмите Esc.")
+            text = tr("Калибровка взгляда") + "\n\n"
+            if self.head_step:
+                text += tr("Сначала — движения головой: смотрите на точку в центре и повторяйте движения "
+                           "фигуры под ней.\nПотом — 5 точек на экране: просто смотрите на них.")
+            else:
+                text += tr("Сядьте в обычное рабочее положение и смотрите на появляющиеся точки — так же, "
+                           "как при работе.")
+            text += "\n" + tr("Чтобы отменить калибровку, нажмите Esc.")
             if self.title:
                 text = self.title + "\n\n" + text
             p.drawText(self.rect(), Qt.AlignmentFlag.AlignCenter, text)
             return
+        if self.phase in ("head_intro", "head", "head_retry"):
+            self._paint_head_step(p, pal)
+            return
         if 0 <= self.idx < len(POINTS):
             fx, fy = POINTS[self.idx]
-            c = QtCore.QPointF(fx * self.width(), fy * self.height())
-            r = max(14, self.height() // 45)
-            p.setPen(Qt.PenStyle.NoPen)
-            # жёлто-оранжевая — «приготовьтесь», цвет выделения — «смотрите сюда»
-            p.setBrush(pal.color(QtGui.QPalette.ColorRole.Highlight) if self.phase == "collect"
-                       else kde.scheme_color("neutral"))
-            p.drawEllipse(c, r, r)
-            p.setBrush(pal.color(QtGui.QPalette.ColorRole.Base))
-            p.drawEllipse(c, r / 3, r / 3)
+            self._dot(p, pal, QtCore.QPointF(fx * self.width(), fy * self.height()), self.phase == "collect")
             p.setPen(kde.inactive_text(self))
             p.drawText(self.rect().adjusted(0, 0, 0, -40), Qt.AlignmentFlag.AlignHCenter | Qt.AlignmentFlag.AlignBottom,
                        tr("Точка {i} из {n}", i=self.idx + 1, n=len(POINTS)))
 
+    def _dot(self, p, pal, c: QtCore.QPointF, active: bool) -> None:
+        r = max(14, self.height() // 45)
+        p.setPen(Qt.PenStyle.NoPen)
+        # жёлто-оранжевая — «приготовьтесь», цвет выделения — «смотрите сюда»
+        p.setBrush(pal.color(QtGui.QPalette.ColorRole.Highlight) if active else kde.scheme_color("neutral"))
+        p.drawEllipse(c, r, r)
+        p.setBrush(pal.color(QtGui.QPalette.ColorRole.Base))
+        p.drawEllipse(c, r / 3, r / 3)
+
+    def _paint_head_step(self, p, pal) -> None:
+        w, h = self.width(), self.height()
+        target = QtCore.QPointF(w / 2, h * 0.42)
+        recording = self.phase == "head"
+        t = self._now() - self._head_t0
+        if self.phase == "head_intro":
+            t = t % (HEAD_STEP_S * len(HEAD_MOTIONS))       # показ: движения по кругу
+        if self.phase == "head_retry":
+            kind, yaw, roll, nod = "turn", 0.0, 0.0, 0.0
+        else:
+            kind, yaw, roll, nod = head_pose_at(min(t, HEAD_STEP_S * len(HEAD_MOTIONS) - 1e-3))
+        size = h * 0.17
+        neck = QtCore.QPointF(w / 2, h * 0.86)
+        eyes = self._paint_figure(p, pal, neck, size, yaw, roll, nod)
+        # линия взгляда фигуры — всегда на точку
+        pen = QtGui.QPen(kde.inactive_text(self), 2, Qt.PenStyle.DashLine)
+        p.setPen(pen)
+        p.drawLine(eyes, target)
+        self._dot(p, pal, target, recording)
+        # подписи
+        p.setPen(pal.color(QtGui.QPalette.ColorRole.WindowText))
+        top = QtCore.QRectF(0, h * 0.05, w, h * 0.22)
+        if self.phase == "head_retry":
+            p.drawText(top, Qt.AlignmentFlag.AlignHCenter | Qt.AlignmentFlag.AlignTop, self._notice)
+            return
+        motion = {"turn": tr("Поворачивайте голову влево и вправо"),
+                  "tilt": tr("Наклоняйте голову к левому и правому плечу"),
+                  "nod": tr("Кивайте: голову вверх и вниз")}[kind]
+        head = tr("Смотрите, как двигаться") if self.phase == "head_intro" else motion
+        p.drawText(top, Qt.AlignmentFlag.AlignHCenter | Qt.AlignmentFlag.AlignTop,
+                   head + "\n" + tr("Глаза — всё время на точке"))
+        if recording:
+            left = max(0.0, HEAD_STEP_S * len(HEAD_MOTIONS) - t)
+            p.setPen(kde.inactive_text(self))
+            p.drawText(QtCore.QRectF(0, h * 0.05 + p.fontMetrics().height() * 2.6, w, h * 0.1),
+                       Qt.AlignmentFlag.AlignHCenter | Qt.AlignmentFlag.AlignTop,
+                       tr("Осталось {n} с", n=int(math.ceil(left))))
+
+    def _paint_figure(self, p, pal, neck: QtCore.QPointF, size: float, yaw: float, roll: float,
+                      nod: float) -> QtCore.QPointF:
+        """Голова и плечи; поворот — смещением черт лица, наклон — поворотом вокруг шеи, кивок — сдвигом
+        черт вверх-вниз. Возвращает точку между глазами (в координатах окна)."""
+        line = pal.color(QtGui.QPalette.ColorRole.WindowText)
+        face = pal.color(QtGui.QPalette.ColorRole.Base)
+        pen = QtGui.QPen(line, max(2.0, size / 40))
+        p.save()
+        p.setPen(pen)
+        p.setBrush(face)
+        # плечи (не наклоняются — видно, к какому плечу идёт голова)
+        sh = QtCore.QRectF(neck.x() - size * 1.3, neck.y() - size * 0.05, size * 2.6, size * 1.2)
+        p.drawChord(sh, 0, 180 * 16)
+        p.translate(neck)
+        p.rotate(-roll)                               # наклон головы к плечу
+        p.drawRect(QtCore.QRectF(-size * 0.17, -size * 0.25, size * 0.34, size * 0.3))      # шея
+        head = QtCore.QRectF(-size * 0.55, -size * 1.55, size * 1.1, size * 1.35)
+        p.drawEllipse(head)
+        cx = head.center().x() + math.sin(math.radians(yaw)) * size * 0.5
+        cy = head.center().y() - math.sin(math.radians(nod)) * size * 0.35
+        squash = math.cos(math.radians(yaw)) ** 2
+        # уши: при повороте одно уходит за голову
+        for side in (-1, 1):
+            ex = side * size * 0.55
+            vis = 1.0 if side * yaw <= 0 else max(0.0, 1.0 - abs(yaw) / 15.0)
+            if vis <= 0.05:
+                continue
+            p.drawEllipse(QtCore.QRectF(ex - size * 0.07 * vis, head.center().y() - size * 0.12, size * 0.14 * vis,
+                                        size * 0.26))
+        # глаза: белки и зрачки, смотрящие на зрителя (на точку)
+        ew, eh = size * 0.2 * squash, size * 0.12
+        pts = []
+        for side in (-1, 1):
+            ec = QtCore.QPointF(cx + side * size * 0.22 * squash, cy - size * 0.08)
+            p.setBrush(face)
+            p.drawEllipse(ec, ew / 2, eh / 2)
+            p.setBrush(line)
+            p.drawEllipse(ec, size * 0.045, size * 0.045)
+            pts.append(ec)
+        # нос и рот
+        p.setBrush(Qt.BrushStyle.NoBrush)
+        p.drawLine(QtCore.QPointF(cx, cy), QtCore.QPointF(cx + math.sin(math.radians(yaw)) * size * 0.25, cy + size * 0.14))
+        p.drawArc(QtCore.QRectF(cx - size * 0.16 * squash, cy + size * 0.15, size * 0.32 * squash, size * 0.14),
+                  200 * 16, 140 * 16)
+        mid = (pts[0] + pts[1]) / 2
+        out = p.transform().map(mid)
+        p.restore()
+        return out
+
 
 class CalibrationSequence(QtCore.QObject):
-    """Калибровка нескольких мониторов по очереди: на каждом — 5 точек.
+    """Калибровка нескольких мониторов по очереди. Шаг «движение головы» — только в первом окне,
+    подобранная модель глаза используется и для остальных мониторов.
     Сигнал done(результаты {ключ монитора: GazeZone} или None, текст ошибки)."""
     done = Signal(object, str)
 
@@ -172,6 +392,7 @@ class CalibrationSequence(QtCore.QObject):
         self.margin = margin
         self.targets = list(targets)
         self.results = {}
+        self.eye_models: Optional[dict] = None
         self._i = -1
         self._win: Optional[CalibrationWindow] = None
 
@@ -186,7 +407,7 @@ class CalibrationSequence(QtCore.QObject):
         info, qscreen = self.targets[self._i]
         title = tr("Монитор {i} из {n}: {name}", i=self._i + 1, n=len(self.targets), name=info.label) \
             if len(self.targets) > 1 else info.label
-        self._win = CalibrationWindow(self.engine, self.margin, qscreen, title)
+        self._win = CalibrationWindow(self.engine, self.margin, qscreen, title, eye_models=self.eye_models)
         self._win.calibrated.connect(self._one)
         self._win.start()
 
@@ -194,5 +415,6 @@ class CalibrationSequence(QtCore.QObject):
         if zone is None:
             self.done.emit(None, self._win.error or tr("Калибровка не выполнена"))
             return
+        self.eye_models = self._win.eye_models
         self.results[self.targets[self._i][0].key] = zone
         QtCore.QTimer.singleShot(300, self._next)
