@@ -156,4 +156,19 @@ def test_calibration_window_fits_eye_model():
 
 def test_calibration_window_rejects_still_head():
     zone, win = _run_window(still=True)
-    assert zone is None and "Голова почти не двигалась" in win.error
+    assert zone is None and "Не засчитано" in win.error
+
+
+def test_motion_ranges_by_segment():
+    """Каждое движение засчитывается по своему отрезку; без кивка — вертикаль как горизонталь."""
+    from eyetracker.ui import calibration as cal
+    samples = []
+    for i in range(150):
+        t = i * 0.09
+        kind, yaw, roll, nod = cal.head_pose_at(t)
+        samples.append((t + cal.LAG_S, (8 + yaw * 0.8, -1 + nod * 0.3, 0.0, -0.06, math.radians(roll * 0.8))))
+    r = cal.motion_ranges(samples)
+    assert r["turn"] > 20 and r["tilt"] > 20 and r["nod"] > 4
+    raws = synth(noise=0.002)
+    eye, sy, sp = fit_eye_model(raws, fit_vertical=False)
+    assert eye[0] == eye[1]

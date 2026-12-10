@@ -976,10 +976,22 @@ EN = {
         "Keep your eyes on the dot all the time",
     "Осталось {n} с":
         "{n} s left",
-    "Голова почти не двигалась. Повторяйте движения за фигурой на экране — поворот, наклон к плечам и кивок, — не сводя глаз с точки.":
-        "The head barely moved. Repeat the movements of the figure on the screen — turn, tilt to the shoulders and nod — without taking your eyes off the dot.",
     "Взгляд уходил с точки. Двигайте только головой, а глазами всё время смотрите на точку.":
         "The gaze left the dot. Move only your head and keep your eyes on the dot all the time.",
     "Только для мониторов, откалиброванных без движений головой; при новой калибровке подбирается сам.":
         "Only for monitors calibrated without head movements; a new calibration finds it automatically.",
+    "поворот":
+        "turn",
+    "наклон к плечам":
+        "tilt to the shoulders",
+    "кивок":
+        "nod",
+    "Не засчитано: {what}. Повторяйте движения за фигурой на экране — сильнее, но плавно, не сводя глаз с точки.":
+        "Not counted: {what}. Repeat the movements of the figure on the screen — more widely but smoothly, without taking your eyes off the dot.",
+    "Поворот":
+        "Turn",
+    "Наклон":
+        "Tilt",
+    "Кивок":
+        "Nod",
 }

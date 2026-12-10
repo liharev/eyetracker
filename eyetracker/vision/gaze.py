@@ -90,20 +90,28 @@ def _spread(a: np.ndarray) -> float:
     return float(np.median(np.abs(a - np.median(a))) * 1.4826)
 
 
-MIN_HEAD_MOTION = {"yaw": 8.0, "pitch": 5.0, "roll": 8.0}     # размах движения головы, градусы
+# размах движения головы (градусы), при котором движение засчитано: поворот — по горизонтали,
+# наклон к плечу — по наклону, кивок — по вертикали
+MIN_HEAD_MOTION = {"yaw": 6.0, "roll": 6.0, "pitch": 4.0}
+
+
+def _range(a) -> float:
+    a = np.asarray(a, np.float64)
+    return float(np.percentile(a, 95) - np.percentile(a, 5)) if a.size >= 3 else 0.0
 
 
 def head_motion(raws) -> dict:
-    """Размах движения головы (10–90 перцентиль) по образцам шага с движением головы."""
-    r = np.asarray(raws, np.float64)
-    rng = lambda a: float(np.percentile(a, 90) - np.percentile(a, 10))  # noqa: E731
-    # поворот и кивок — в системе кадра, без учёта глаз
+    """Размах движения головы (5–95 перцентиль): поворот, кивок — в системе кадра, без учёта глаз; наклон."""
+    r = np.atleast_2d(np.asarray(raws, np.float64))
+    if r.shape[0] < 3:
+        return {"yaw": 0.0, "pitch": 0.0, "roll": 0.0}
     yaw, pitch = gaze_angles(np.c_[r[:, :2], np.zeros((len(r), 2)), r[:, 4]], (1.0, 1.0, 0.0))
-    return {"yaw": rng(yaw), "pitch": rng(pitch), "roll": rng(np.degrees(r[:, 4]))}
+    return {"yaw": _range(yaw), "pitch": _range(pitch), "roll": _range(np.degrees(r[:, 4]))}
 
 
-def fit_eye_model(raws) -> Tuple[EyeModel, float, float]:
+def fit_eye_model(raws, fit_vertical: bool = True) -> Tuple[EyeModel, float, float]:
     """Модель глаза, при которой взгляд на неподвижную точку не меняется при движении головы.
+    fit_vertical=False — кивка было мало: усиление по вертикали берётся равным горизонтальному.
     → (модель, разброс по горизонтали, разброс по вертикали после подбора, градусы)."""
     r = np.asarray(raws, np.float64)
     gains = np.arange(1.5, 14.01, 0.25)
@@ -111,8 +119,8 @@ def fit_eye_model(raws) -> Tuple[EyeModel, float, float]:
     v0s = v_med + np.arange(-0.04, 0.0401, 0.005)
     kx, ky, v0 = 2.5, 2.5, v_med
     for _ in range(3):               # покоординатный поиск: усиление по горизонтали, по вертикали, исходное v
-        kx = min(gains, key=lambda k: _spread(gaze_angles(r, (k, ky, v0))[0]))
-        ky = min(gains, key=lambda k: _spread(gaze_angles(r, (kx, k, v0))[1]))
+        kx = min(gains, key=lambda k: _spread(gaze_angles(r, (k, ky if fit_vertical else k, v0))[0]))
+        ky = min(gains, key=lambda k: _spread(gaze_angles(r, (kx, k, v0))[1])) if fit_vertical else kx
         v0 = min(v0s, key=lambda v: sum(_spread(a) for a in gaze_angles(r, (kx, ky, v))))
     yaw, pitch = gaze_angles(r, (kx, ky, v0))
     return (float(kx), float(ky), float(v0)), _spread(yaw), _spread(pitch)

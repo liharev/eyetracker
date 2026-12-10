@@ -2,23 +2,31 @@
 
 1. Движение головы (только в первом окне последовательности): точка — на переносице анимированной головы,
    которая поворачивается, наклоняется к плечам и кивает вокруг этой неподвижной точки (если бы точка была
-   отдельно, взгляд невольно уходил бы на лицо фигуры). Человек повторяет движения, глядя на точку; по этим кадрам подбирается модель глаза (vision.gaze.fit_eye_model) — тогда поворот головы
-   при взгляде на ту же точку не уводит взгляд из зоны.
+   отдельно, взгляд невольно уходил бы на лицо фигуры). Человек повторяет движения, глядя на точку; по этим
+   кадрам подбирается модель глаза (vision.gaze.fit_eye_model) — тогда поворот головы при взгляде на ту же
+   точку не уводит взгляд из зоны. Каждое движение засчитывается по своему отрезку анимации (на экране —
+   отметки «Поворот ✓ Наклон ✓ Кивок ✓»); обязательны поворот или наклон, без кивка усиление по вертикали
+   берётся равным горизонтальному. Числа каждой попытки — в журнале и в calibration_head.json.
 2. Пять точек на каждом мониторе: из них — зона «взгляд на этот монитор» в системе модели глаза.
 """
 from __future__ import annotations
 
+import json
+import logging
 import math
 import statistics
+import time
 from typing import Dict, List, Optional, Tuple
 
 import numpy as np
 
+from .. import paths
 from ..i18n import tr
 from ..qt import Qt, QtCore, QtGui, QtWidgets, Signal
 from ..vision.gaze import MIN_HEAD_MOTION, GazeZone, fit_eye_model, gaze_angles, head_motion
 from . import kde
 
+log = logging.getLogger(__name__)
 # Доли ширины/высоты экрана
 POINTS = [(0.5, 0.5), (0.06, 0.06), (0.94, 0.06), (0.94, 0.94), (0.06, 0.94)]
 SETTLE_MS = 1300
@@ -32,7 +40,20 @@ HEAD_STEP_S = HEAD_PERIOD * 1.5
 HEAD_INTRO_MS = 3500           # показ движения до начала записи
 HEAD_ATTEMPTS = 2
 MIN_HEAD_SAMPLES = 20
-MAX_FIT_SPREAD = 7.0           # градусы: больший разброс — взгляд не удерживался на точке
+MAX_FIT_SPREAD = 9.0           # градусы: больший разброс — взгляд не удерживался на точке
+MOTION_AXIS = {"turn": "yaw", "tilt": "roll", "nod": "pitch"}
+LAG_S = 0.4                    # человек повторяет движение с небольшой задержкой
+
+
+def motion_ranges(samples) -> Dict[str, float]:
+    """Размах каждого движения на своём отрезке анимации: {"turn": градусы, "tilt": …, "nod": …}.
+    samples — [(секунды от начала записи, raw), …]."""
+    out = {}
+    for i, (kind, _) in enumerate(HEAD_MOTIONS):
+        lo, hi = i * HEAD_STEP_S + LAG_S, (i + 1) * HEAD_STEP_S + LAG_S
+        seg = [r for t, r in samples if lo <= t < hi]
+        out[kind] = head_motion(seg)[MOTION_AXIS[kind]] if len(seg) >= 3 else 0.0
+    return out
 
 
 def head_pose_at(t: float) -> Tuple[str, float, float, float]:
@@ -60,6 +81,7 @@ class CalibrationWindow(QtWidgets.QWidget):
         self.head_step = eye_models is None
         self._attempt = 0
         self._head_t0 = 0.0
+        self._point_t0 = 0.0
         self._head_raw: Dict[str, list] = {}
         self._notice = ""
         # образцы точек: исходные величины для пересчёта по модели глаза и углы по прежней формуле
@@ -131,24 +153,35 @@ class CalibrationWindow(QtWidgets.QWidget):
             return
         self._timer.stop()
         main = getattr(self.engine, "active_backend", "")
-        models, problem = {}, ""
-        for b, raws in self._head_raw.items():
+        models, problem, report = {}, "", {}
+        names = {"turn": tr("поворот"), "tilt": tr("наклон к плечам"), "nod": tr("кивок")}
+        for b, samples in self._head_raw.items():
+            raws = [r for _, r in samples]
+            ranges = motion_ranges(samples)
+            ok = {k: ranges[k] >= MIN_HEAD_MOTION[MOTION_AXIS[k]] for k in ranges}
+            entry = {"samples": len(raws), "ranges": {k: round(v, 1) for k, v in ranges.items()}}
+            report[b] = entry
             if len(raws) < MIN_HEAD_SAMPLES:
+                entry["result"] = "few_samples"
                 continue
-            motion = head_motion(raws)
-            short = [k for k, v in MIN_HEAD_MOTION.items() if motion[k] < v]
-            if short:
+            if not (ok["turn"] or ok["tilt"]):
+                entry["result"] = "little_motion"
                 if b == main:
-                    problem = tr("Голова почти не двигалась. Повторяйте движения за фигурой на экране — "
-                                 "поворот, наклон к плечам и кивок, — не сводя глаз с точки.")
+                    missing = ", ".join(names[k] for k in ("turn", "tilt") if not ok[k])
+                    problem = tr("Не засчитано: {what}. Повторяйте движения за фигурой на экране — сильнее, "
+                                 "но плавно, не сводя глаз с точки.", what=missing)
                 continue
-            model, sy, sp = fit_eye_model(raws)
+            model, sy, sp = fit_eye_model(raws, fit_vertical=ok["nod"])
+            entry.update(model=[round(x, 4) for x in model], spread=[round(sy, 1), round(sp, 1)])
             if max(sy, sp) > MAX_FIT_SPREAD:
+                entry["result"] = "gaze_left_dot"
                 if b == main:
                     problem = tr("Взгляд уходил с точки. Двигайте только головой, а глазами всё время "
                                  "смотрите на точку.")
                 continue
+            entry["result"] = "ok"
             models[b] = model
+        self._save_report(report)
         if main not in models and not problem:
             problem = tr("Не удалось определить взгляд: лицо не найдено или плохо освещено.")
         if problem:
@@ -166,6 +199,19 @@ class CalibrationWindow(QtWidgets.QWidget):
         self._notice = ""
         self._next_point()
 
+    def _save_report(self, report: dict) -> None:
+        """Итоги шага «движение головы» — в журнал и в файл (с исходными величинами для разбора)."""
+        log.info("Калибровка, движение головы (попытка %d): %s", self._attempt + 1,
+                 json.dumps(report, ensure_ascii=False))
+        try:
+            data = {"time": time.strftime("%Y-%m-%d %H:%M:%S"), "attempt": self._attempt + 1, "report": report,
+                    "samples": {b: [[round(t, 3)] + [round(float(x), 5) for x in r] for t, r in smp]
+                                for b, smp in self._head_raw.items()}}
+            (paths.data_dir() / "calibration_head.json").write_text(json.dumps(data, ensure_ascii=False),
+                                                                     encoding="utf-8")
+        except OSError as exc:
+            log.debug("calibration_head.json не записан: %s", exc)
+
     # ---------------------------------------------------------------- пять точек
     def _next_point(self) -> None:
         if self.phase == "done":
@@ -179,6 +225,8 @@ class CalibrationWindow(QtWidgets.QWidget):
             return
         self.phase = "settle"
         self.samples = {}
+        self._point_t0 = self._now()
+        self._anim.start()                  # кольцо сжимается к новой точке
         self.update()
         QtCore.QTimer.singleShot(SETTLE_MS, self._begin_collect)
 
@@ -186,6 +234,7 @@ class CalibrationWindow(QtWidgets.QWidget):
         if self.phase == "done":
             return
         self.phase = "collect"
+        self._anim.stop()
         self._fresh()
         self._timer.start(50)
         QtCore.QTimer.singleShot(COLLECT_MS, self._end_collect)
@@ -195,7 +244,7 @@ class CalibrationWindow(QtWidgets.QWidget):
         for b, s in self._fresh().items():
             if self.phase == "head":
                 if s.raw is not None:
-                    self._head_raw.setdefault(b, []).append(s.raw)
+                    self._head_raw.setdefault(b, []).append((self._now() - self._head_t0, s.raw))
             elif self.phase == "collect":
                 self.samples.setdefault(b, []).append(s)
 
@@ -277,17 +326,27 @@ class CalibrationWindow(QtWidgets.QWidget):
             return
         if 0 <= self.idx < len(POINTS):
             fx, fy = POINTS[self.idx]
-            self._dot(p, pal, QtCore.QPointF(fx * self.width(), fy * self.height()), self.phase == "collect")
+            ring = 0.0
+            if self.phase == "settle":
+                ring = max(0.0, 1.0 - (self._now() - self._point_t0) * 1000.0 / SETTLE_MS)
+            self._dot(p, pal, QtCore.QPointF(fx * self.width(), fy * self.height()), ring)
             p.setPen(kde.inactive_text(self))
             p.drawText(self.rect().adjusted(0, 0, 0, -40), Qt.AlignmentFlag.AlignHCenter | Qt.AlignmentFlag.AlignBottom,
                        tr("Точка {i} из {n}", i=self.idx + 1, n=len(POINTS)))
 
-    def _dot(self, p, pal, c: QtCore.QPointF, active: bool, r: float = 0.0) -> None:
+    def _dot(self, p, pal, c: QtCore.QPointF, ring: float = 0.0, r: float = 0.0) -> None:
+        """Точка всегда одного цвета. ring (0..1) — сжимающееся к точке кольцо: «переведите взгляд сюда»
+        (пока кольцо сжимается, образцы ещё не записываются)."""
         r = r or max(14, self.height() // 45)
+        line = pal.color(QtGui.QPalette.ColorRole.WindowText)
+        color = pal.color(QtGui.QPalette.ColorRole.Highlight)
+        if ring > 0:
+            p.setPen(QtGui.QPen(color, max(2.0, r / 5)))
+            p.setBrush(Qt.BrushStyle.NoBrush)
+            p.drawEllipse(c, r * (1 + 3 * ring), r * (1 + 3 * ring))
         # тёмный ободок — точка видна и на светлом лице фигуры
-        p.setPen(QtGui.QPen(pal.color(QtGui.QPalette.ColorRole.WindowText), max(1.5, r / 8)))
-        # жёлто-оранжевая — «приготовьтесь», цвет выделения — «смотрите сюда»
-        p.setBrush(pal.color(QtGui.QPalette.ColorRole.Highlight) if active else kde.scheme_color("neutral"))
+        p.setPen(QtGui.QPen(line, max(1.5, r / 8)))
+        p.setBrush(color)
         p.drawEllipse(c, r, r)
         p.setBrush(pal.color(QtGui.QPalette.ColorRole.Base))
         p.drawEllipse(c, r / 3, r / 3)
@@ -307,7 +366,7 @@ class CalibrationWindow(QtWidgets.QWidget):
             kind, yaw, roll, nod = head_pose_at(min(t, HEAD_STEP_S * len(HEAD_MOTIONS) - 1e-3))
         size = h * 0.22
         self._paint_figure(p, pal, target, size, yaw, roll, nod)
-        self._dot(p, pal, target, recording, size * 0.09)
+        self._dot(p, pal, target, r=size * 0.09)
         # подписи
         p.setPen(pal.color(QtGui.QPalette.ColorRole.WindowText))
         top = QtCore.QRectF(0, h * 0.05, w, h * 0.22)
@@ -322,10 +381,15 @@ class CalibrationWindow(QtWidgets.QWidget):
                    head + "\n" + tr("Глаза — всё время на точке"))
         if recording:
             left = max(0.0, HEAD_STEP_S * len(HEAD_MOTIONS) - t)
+            main = getattr(self.engine, "active_backend", "")
+            ranges = motion_ranges(self._head_raw.get(main, []))
+            marks = "   ".join(
+                f"{label} {'✓' if ranges[k] >= MIN_HEAD_MOTION[MOTION_AXIS[k]] else '·'}"
+                for k, label in (("turn", tr("Поворот")), ("tilt", tr("Наклон")), ("nod", tr("Кивок"))))
             p.setPen(kde.inactive_text(self))
             p.drawText(QtCore.QRectF(0, h * 0.05 + p.fontMetrics().height() * 2.6, w, h * 0.1),
                        Qt.AlignmentFlag.AlignHCenter | Qt.AlignmentFlag.AlignTop,
-                       tr("Осталось {n} с", n=int(math.ceil(left))))
+                       tr("Осталось {n} с", n=int(math.ceil(left))) + "     " + marks)
 
     def _paint_figure(self, p, pal, origin: QtCore.QPointF, size: float, yaw: float, roll: float,
                       nod: float) -> None:
