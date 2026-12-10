@@ -297,7 +297,6 @@ EN = {
     "Камера и обработка": "Camera & Processing",
     "Камера:": "Camera:",
     "Время обработки кадра:": "Frame processing time:",
-    "Диск и почта": "Disk & Mail",
     "Свободно на диске:": "Free disk space:",
     "Почта:": "Mail:",
     "{v:.1f}% одного ядра ({t:.1f}% всех ядер)": "{v:.1f}% of one core ({t:.1f}% of all cores)",
@@ -773,8 +772,6 @@ EN = {
         "Higher is stricter: fewer false matches, but more “stranger” results. Usually 0.36–0.45.",
     "Лица мельче учитываются только как присутствие человека.":
         "Smaller faces only count as a person being present.",
-    "Для контроля взгляда «Сразу на почту» — одно письмо, если взгляд не на экране дольше времени, заданного на странице «Контроль взгляда».":
-        "For gaze monitoring, “Email Now” sends one email if the gaze stays off the screen longer than the time set on the “Gaze Monitoring” page.",
     "Часы и минуты через запятую.":
         "Hours and minutes, separated by commas.",
     "Адреса через запятую.":
@@ -891,4 +888,69 @@ EN = {
         "The gaze is off the screen: {stage}.",
     "Контроль работает.":
         "Monitoring is working.",
+    # ------------------------------------------------------------ сервер событий
+    "Сервер событий":
+        "Event Server",
+    "Камера снова работает":
+        "The camera works again",
+    "На сервер":
+        "To Server",
+    "Отправлять события на сервер":
+        "Send events to the server",
+    "Адрес:":
+        "Address:",
+    "Идентификатор устройства:":
+        "Device ID:",
+    "Идентификатор камеры:":
+        "Camera ID:",
+    "Отправить тестовое событие":
+        "Send Test Event",
+    "Диск, почта и сервер":
+        "Disk, Mail & Server",
+    "Сервер событий:":
+        "Event server:",
+    "отправка выключена":
+        "sending is off",
+    "отправлено: {sent}; в очереди: {queued}; последняя ошибка: {err}":
+        "sent: {sent}; queued: {queued}; last error: {err}",
+    "отправлено: {sent}; в очереди: {queued}":
+        "sent: {sent}; queued: {queued}",
+    "Для контроля взгляда «Сразу на почту» — одно письмо, если взгляд не на экране дольше времени, заданного на странице «Контроль взгляда». «На сервер» действует, если отправка включена на странице «Сервер событий».":
+        "For gaze monitoring, “Email Now” sends one email if the gaze stays off the screen longer than the time set on the “Gaze Monitoring” page. “To Server” works if sending is enabled on the “Event Server” page.",
+    "Каждое событие уходит отдельным запросом HTTP POST в формате JSON. Какие события отправлять — столбец «На сервер» на странице «Уведомления».":
+        "Each event is sent as a separate HTTP POST request in JSON format. Which events to send is set by the “To Server” column on the “Notifications” page.",
+    "Сервер":
+        "Server",
+    "Поле analyzerId. Если не задан — имя компьютера.":
+        "The analyzerId field. If empty — the computer name.",
+    "Поле cameraId.":
+        "The cameraId field.",
+    "Отправка":
+        "Sending",
+    "Укажите адрес сервера, например http://192.168.52.172:9996/bsai/core/analyzer/event.":
+        "Enter the server address, for example http://192.168.52.172:9996/bsai/core/analyzer/event.",
+    "сервер недоступен: {err}":
+        "server unavailable: {err}",
+    "последняя отправка: {t}":
+        "last sent: {t}",
+    "Сервер принял тестовое событие: {msg}":
+        "The server accepted the test event: {msg}",
+    "Сервер не принял тестовое событие: {err}. Проверьте адрес и что сервер доступен с этого компьютера.":
+        "The server did not accept the test event: {err}. Check the address and that the server is reachable from this computer.",
+    "В payload: person_id — имя распознанного лица, «unknown» — лицо не из базы; temp — температура лица с тепловизора; mask — маска на лице (true/false). Пустая строка — значения нет.":
+        "In payload: person_id — the name of the recognized face, “unknown” — a face not in the database; temp — face temperature from a thermal camera; mask — a mask on the face (true/false). An empty string means no value.",
+    "Типы событий (eventType):":
+        "Event types (eventType):",
+    "Сервер событий недоступен: {err}. Событий в очереди: {n}.":
+        "The event server is unavailable: {err}. Events queued: {n}.",
+    "Открыть настройки сервера":
+        "Open Server Settings",
+    "Модель маски на лице: {where}":
+        "Face mask model: {where}",
+    "Сервер событий: {state}":
+        "Event server: {state}",
+    "нет — поле mask будет пустым":
+        "none — the mask field will be empty",
+    "выключен":
+        "off",
 }

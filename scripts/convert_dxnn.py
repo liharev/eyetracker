@@ -54,6 +54,9 @@ SPECS = {
     "iris_64.dxnn": dict(src="iris_landmark.tflite", size=(64, 64), q_pro=True,
                          split=[*range(107, 123), *range(155, 171)],   # этап 2×2 обеих ветвей
                          note="MediaPipe Iris: глаз 64×64 → контур глаза и радужка (RGB, 0..255; деление на 255 в модели)"),
+    # маска на лице (AIZOO FaceMaskDetection): models/mask/face_mask_260.onnx из репозитория
+    "face_mask_260.dxnn": dict(src="face_mask_260.onnx", size=(260, 260), q_pro=True,
+                               note="маска на лице: вырезка 260×260 вокруг лица (RGB, 0..255)"),
     "face_landmarks_256.dxnn": dict(src="face_landmarker.task", size=(256, 256), q_pro=True, split=186,
                                     note="478 точек лица, вырезка 256×256 (RGB, 0..255; деление на 255 в модели)"),
 }
@@ -367,8 +370,10 @@ def _shake(row: np.ndarray, rnd: random.Random) -> np.ndarray:
     return r
 
 
-def build_calibration(photos: Path, out: Path, yunet: Path, per_photo: int, seed: int = 7) -> dict:
-    """Готовит 4 папки PNG — ровно те массивы, что программа подаёт на вход моделей.
+def build_calibration(photos: Path, out: Path, yunet: Path, per_photo: int, seed: int = 7,
+                      mask_photos: Path = None) -> dict:
+    """Готовит папки PNG — ровно те массивы, что программа подаёт на вход моделей.
+    mask_photos — фото лиц в масках: добавляются в набор модели маски (вместе с лицами без масок).
     PNG читается компилятором через cv2.imread «как есть», поэтому RGB-массивы сохраняются
     без перестановки каналов (на диске они выглядят «синими», это нормально)."""
     rnd = random.Random(seed)
@@ -377,7 +382,9 @@ def build_calibration(photos: Path, out: Path, yunet: Path, per_photo: int, seed
 
     mesh_model, _ = lm_mod.read_task(yunet.parent / "face_landmarker.task")
     mesh = lm_mod.make_runner(mesh_model, "opencv")
-    dirs = {k: out / k for k in ("full", "roi", "sface", "landmarks", "iris")}
+    from eyetracker.vision import mask as mask_mod
+
+    dirs = {k: out / k for k in ("full", "roi", "sface", "landmarks", "iris", "mask")}
     for d in dirs.values():
         d.mkdir(parents=True, exist_ok=True)
     counts = {k: len(list(d.glob("*.png"))) for k, d in dirs.items()}
@@ -407,6 +414,8 @@ def build_calibration(photos: Path, out: Path, yunet: Path, per_photo: int, seed
                 counts["roi"] += 1
                 counts["sface"] += 1
                 counts["landmarks"] += 1
+                cv2.imwrite(str(dirs["mask"] / f"{tag}.png"), mask_mod.crop(src, _shake(row, rnd)))
+                counts["mask"] += 1
                 # вырезки глаз 64×64 — по точкам модели лица (CPU) с небольшой ошибкой положения уголков
                 m0, _ = lm_mod.crop_transform(row)
                 face = cv2.cvtColor(cv2.warpAffine(src, m0, (256, 256), flags=cv2.INTER_LINEAR), cv2.COLOR_BGR2RGB)
@@ -422,6 +431,16 @@ def build_calibration(photos: Path, out: Path, yunet: Path, per_photo: int, seed
                     eye_img = cv2.warpAffine(face, em, (64, 64), flags=cv2.INTER_LINEAR, borderMode=cv2.BORDER_REPLICATE)
                     cv2.imwrite(str(dirs["iris"] / f"{tag}_{k}.png"), eye_img)
                     counts["iris"] += 1
+    if mask_photos:
+        for p, img in _photos(mask_photos):
+            src = _jitter(img, rnd)
+            det.setInputSize((src.shape[1], src.shape[0]))
+            _, faces = det.detect(src)
+            h, w = src.shape[:2]
+            # фото — вырезка лица; если детектор лица в маске не нашёл, рамка — почти весь снимок
+            row = _shake(faces[0], rnd) if faces is not None else np.array([w * 0.15, h * 0.1, w * 0.7, h * 0.8])
+            cv2.imwrite(str(dirs["mask"] / f"m_{p.stem}.png"), mask_mod.crop(src, row))
+            counts["mask"] += 1
     return {k: (dirs[k], counts[k]) for k in dirs}
 
 
@@ -476,6 +495,7 @@ def main() -> int:
     ap.add_argument("--dxcom", default=shutil.which("dxcom") or str(Path(sys.executable).parent / "dxcom"))
     ap.add_argument("--tf-python", default=sys.executable, help="Python с установленным tf2onnx")
     ap.add_argument("--per-photo", type=int, default=3, help="вариантов (искажений) на одно фото")
+    ap.add_argument("--mask-photos", type=Path, help="фото лиц в масках (калибровка модели маски)")
     ap.add_argument("--calibration-num", type=int, default=200)
     ap.add_argument("--q-pro", action="store_true", help="автоматическое улучшение квантования (дольше)")
     ap.add_argument("--qat", action="store_true",
@@ -491,7 +511,8 @@ def main() -> int:
     args.out.mkdir(parents=True, exist_ok=True)
     yunet_src = args.models / "face_detection_yunet_2023mar.onnx"
     print("Калибровочный набор…", flush=True)
-    calib = build_calibration(args.photos, work / "calibration", yunet_src, args.per_photo)
+    calib = build_calibration(args.photos, work / "calibration", yunet_src, args.per_photo,
+                              mask_photos=args.mask_photos)
     for k, (d, n) in calib.items():
         print(f"  {k}: {n} изображений ({d})")
 
@@ -513,6 +534,10 @@ def main() -> int:
         elif name.startswith("iris"):
             inp = prepare_landmarks(args.models / spec["src"], onnx_path, args.tf_python, work, size=64)
             data = calib["iris"][0]
+        elif name.startswith("face_mask"):
+            shutil.copyfile(ROOT / "models" / "mask" / spec["src"], onnx_path)   # уже вход «image» NCHW 0..255
+            inp = "image"
+            data = calib["mask"][0]
         else:
             # на DX-M1M глаза даёт модель радужки — от модели лица нужны только опорные точки
             inp = prepare_landmarks(args.models / spec["src"], onnx_path, args.tf_python, work, head=True)

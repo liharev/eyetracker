@@ -55,6 +55,7 @@ def cmd_check() -> int:
 
     from . import models, npu
     from .i18n import app_name, tr
+    from .config import ConfigStore
     from .locker import ScreenLocker, candidate_commands
     from .resources import efficiency_cores
 
@@ -93,6 +94,14 @@ def cmd_check() -> int:
     board = f" ({st.variant}, FW {st.firmware}, PCIe {st.pcie}, {st.temp_max} °C)" if st else ""
     print(tr("DEEPX DX-M1M: {why}{board}; модели .dxnn: {n} из {total}", why=why, board=board, n=len(dxnn), total=len(DXNN_FILES))
           + (tr(" — запасной ускоритель, когда встроенный NPU загружен") if ok and len(dxnn) == len(DXNN_FILES) else ""))
+    where = [name for name, found in (("CPU", models.find_in("mask", "face_mask_260.onnx")),
+                                      ("NPU RK3588", models.find_rknn("face_mask_260.rknn")),
+                                      ("DX-M1M", models.find_dxnn("face_mask_260.dxnn"))) if found]
+    print(tr("Модель маски на лице: {where}", where=", ".join(where) or tr("нет — поле mask будет пустым")))
+    cfg = ConfigStore().load()
+    srv = cfg.server
+    print(tr("Сервер событий: {state}", state=(f"{srv.url} (analyzerId={srv.analyzer_id or '—'}, "
+                                                f"cameraId={srv.camera_id})") if srv.enabled else tr("выключен")))
     print(tr("Камеры:"), ", ".join(sorted(glob.glob("/dev/video*"))) or tr("не найдены"))
     print(tr("Команды блокировки:"), "; ".join(" ".join(c) for c in candidate_commands()) or tr("не найдены"))
     print(tr("Состояние блокировки определяется:"), yes if ScreenLocker().is_locked() is not None else no)

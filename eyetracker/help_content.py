@@ -350,6 +350,11 @@ SECTIONS: List[Tuple[str, str, str, List[HelpItem]]] = [
            "«Отчёт по расписанию»).",
            "The event is recorded in the log and included in the report sent on schedule (the “Scheduled "
            "report” section)."),
+         H("На сервер",
+           "Событие отправляется на сервер событий (страница «Сервер событий»), если отправка там включена. "
+           "По умолчанию отмечены события 1–6, служебные — по желанию.",
+           "The event is sent to the event server (the “Event Server” page) if sending is enabled there. "
+           "Events 1–6 are checked by default, service events are optional."),
          H("Сохранять снимок с камеры для событий в журнале",
            "К событиям в журнале сохраняется кадр с камеры (открывается двойным щелчком). Занимает место на "
            "диске; старые снимки удаляются вместе с событиями.",
@@ -425,6 +430,41 @@ SECTIONS: List[Tuple[str, str, str, List[HelpItem]]] = [
          H("Отправить тестовое письмо",
            "Проверка настроек почты: отправляется пробное письмо получателям.",
            "Checks the mail settings: a test email is sent to the recipients."),
+     ]),
+    ("Сервер событий",
+     "Отправка событий на сервер: каждое событие — отдельный запрос HTTP POST в формате JSON с "
+     "идентификаторами устройства и камеры, типом события, временем, именем лица, температурой и маской.",
+     "Sending events to a server: each event is a separate HTTP POST request in JSON format with the device "
+     "and camera identifiers, event type, time, face name, temperature and mask.",
+     [
+         H("Отправлять события на сервер",
+           "Включает отправку. Какие события отправлять, задаётся столбцом «На сервер» на странице "
+           "«Уведомления». События уходят в фоне; пока сервер недоступен, они копятся в очереди на диске "
+           "(до 5000) и отправляются по порядку, когда связь восстановится, — в том числе после перезапуска.",
+           "Turns sending on. Which events are sent is set by the “To Server” column on the “Notifications” "
+           "page. Events are sent in the background; while the server is unavailable they are queued on disk "
+           "(up to 5000) and sent in order when the connection is restored — also after a restart.",
+           "server.enabled", "server_on"),
+         H("Адрес:",
+           "Полный адрес приёма событий, например http://192.168.52.172:9996/bsai/core/analyzer/event. "
+           "Системный прокси не используется — сервер обычно в локальной сети.",
+           "The full address that receives events, for example "
+           "http://192.168.52.172:9996/bsai/core/analyzer/event. The system proxy is not used — the server is "
+           "usually on the local network.",
+           "server.url", "server_url"),
+         H("Идентификатор устройства:",
+           "Поле analyzerId — откуда пришло событие. Если не задан, используется имя компьютера.",
+           "The analyzerId field — where the event came from. If empty, the computer name is used.",
+           "server.analyzer_id", "server_analyzer"),
+         H("Идентификатор камеры:",
+           "Поле cameraId — камера, на которой зарегистрировано событие.",
+           "The cameraId field — the camera on which the event was registered.",
+           "server.camera_id", "server_camera"),
+         H("Отправить тестовое событие",
+           "Сразу отправляет событие TEST_EVENT с текущими настройками (даже если они ещё не применены) и "
+           "показывает, принял ли его сервер.",
+           "Immediately sends a TEST_EVENT event with the current settings (even if not applied yet) and shows "
+           "whether the server accepted it."),
      ]),
     ("Журнал событий",
      "События, записанные согласно странице «Уведомления».",
@@ -681,9 +721,9 @@ SECTIONS: List[Tuple[str, str, str, List[HelpItem]]] = [
            "кадрами (200 мс при 5 кадр/с).",
            "Average time to analyze one frame. Must be well below the interval between frames (200 ms at 5 "
            "fps)."),
-         H("Диск и почта",
-           "Свободное место, объём данных программы, очередь писем и последняя ошибка отправки.",
-           "Free space, size of the program data, email queue and the last sending error."),
+         H("Диск, почта и сервер",
+           "Свободное место, объём данных программы, очередь писем и событий для сервера, последние ошибки отправки.",
+           "Free space, size of the program data, the email and event server queues and the last sending errors."),
      ]),
     ("Учётная запись",
      "Администратор программы.",

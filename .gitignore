@@ -8,7 +8,9 @@ dist/
 models/*
 !models/rknn/
 !models/dxnn/
+!models/mask/
 *.onnx
 *.task
 tests/data/
 !models/dxnn/**/*.tail.onnx
+!models/mask/*.onnx

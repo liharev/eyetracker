@@ -183,12 +183,14 @@ class CategoryRoute:
     email: bool = False   # отправлять на e-mail сразу
     log: bool = True      # записывать в журнал
     digest: bool = False  # записывать в журнал и отправлять по расписанию
+    server: bool = False  # отправлять на сервер событий (если он включён)
 
 
 def _default_routes() -> Dict[str, CategoryRoute]:
-    routes = {key: CategoryRoute() for key in EVENT_CATEGORIES}
+    # на сервер событий по умолчанию идут события 1–6, служебные — по желанию
+    routes = {key: CategoryRoute(server=key != "system") for key in EVENT_CATEGORIES}
     for key in ("lock_absence", "lock_unauthorized", "lock_stranger"):
-        routes[key] = CategoryRoute(email=False, log=True, digest=True)
+        routes[key] = CategoryRoute(email=False, log=True, digest=True, server=True)
     return routes
 
 
@@ -196,6 +198,16 @@ def _default_routes() -> Dict[str, CategoryRoute]:
 class NotifyConfig:
     routes: Dict[str, CategoryRoute] = field(default_factory=_default_routes)
     save_snapshots: bool = True
+
+
+@dataclass
+class ServerConfig:
+    """Отправка событий на сервер (HTTP POST, JSON)."""
+    enabled: bool = False
+    url: str = ""                      # например http://192.168.52.172:9996/bsai/core/analyzer/event
+    analyzer_id: str = ""              # идентификатор устройства; пусто — имя компьютера
+    camera_id: str = "camera0"         # идентификатор камеры
+    timeout_s: float = 5.0
 
 
 @dataclass
@@ -219,6 +231,7 @@ class Config:
     email: EmailConfig = field(default_factory=EmailConfig)
     schedule: ScheduleConfig = field(default_factory=ScheduleConfig)
     notify: NotifyConfig = field(default_factory=NotifyConfig)
+    server: ServerConfig = field(default_factory=ServerConfig)
     auth: AuthConfig = field(default_factory=AuthConfig)
 
     # ------------------------------------------------------------------
@@ -281,6 +294,10 @@ class Config:
         self.schedule.interval_min = max(1, int(self.schedule.interval_min))
         for key in EVENT_CATEGORIES:
             self.notify.routes.setdefault(key, CategoryRoute())
+        self.server.url = self.server.url.strip()
+        self.server.analyzer_id = self.server.analyzer_id.strip()
+        self.server.camera_id = self.server.camera_id.strip() or "camera0"
+        self.server.timeout_s = min(60.0, max(1.0, float(self.server.timeout_s)))
         for route in self.notify.routes.values():
             if route.digest:
                 route.log = True  # отчёт по расписанию строится из журнала
@@ -327,7 +344,8 @@ def _merge(obj: Any, data: Dict[str, Any]) -> None:
             elif f.name == "routes" and isinstance(value, dict):
                 routes = _default_routes()
                 for key, route_data in value.items():
-                    route = CategoryRoute()
+                    # поля, которых нет в сохранённых настройках (например, «на сервер»), — по умолчанию
+                    route = routes.get(key) or CategoryRoute()
                     if isinstance(route_data, dict):
                         _merge(route, route_data)
                     routes[key] = route

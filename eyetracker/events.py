@@ -175,6 +175,7 @@ class EventDispatcher:
         self.cfg = cfg
         self.store = store
         self.mailer = mailer
+        self.server = None              # отправка на сервер событий (eyetracker.server.ServerSender)
         self._listeners: List[Callable[[Event], None]] = []
 
     def set_config(self, cfg: Config) -> None:
@@ -182,6 +183,11 @@ class EventDispatcher:
 
     def add_listener(self, fn: Callable[[Event], None]) -> None:
         self._listeners.append(fn)
+
+    def wants_server(self, category: str) -> bool:
+        """Уйдёт ли событие на сервер (тогда к нему нужны лицо и маска)."""
+        route = self.cfg.notify.routes.get(category)
+        return bool(route and route.server and self.cfg.server.enabled and self.cfg.server.url)
 
     def wants_snapshot(self, category: str) -> bool:
         route = self.cfg.notify.routes.get(category)
@@ -207,6 +213,8 @@ class EventDispatcher:
             if route.email and self.mailer is not None and (allowed is None or ev.type in allowed):
                 attach = ev.snapshot_jpeg if self.cfg.email.attach_snapshot else None
                 self.mailer.send_event(ev, attach)
+            if route.server and self.server is not None:
+                self.server.submit(ev)
         for fn in self._listeners:
             try:
                 fn(ev)

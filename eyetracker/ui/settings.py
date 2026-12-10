@@ -41,6 +41,7 @@ PAGES = [
     (None, N_("Оповещения"), ""),
     ("notify", N_("Уведомления"), "preferences-desktop-notification"),
     ("mail", N_("Почта"), "mail-message"),
+    ("server", N_("Сервер событий"), "network-server"),
     ("journal", N_("Журнал событий"), "view-history"),
     (None, N_("Система"), ""),
     ("general", N_("Общие"), "preferences-system"),
@@ -124,6 +125,7 @@ class SettingsDialog(QtWidgets.QDialog):
                     "gaze": (self._page_gaze, True), "monitors": (self._page_monitors, True),
                     "alerts": (self._page_alerts, True), "faces": (self._page_faces, False),
                     "notify": (self._page_notify, True), "mail": (self._page_mail, True),
+                    "server": (self._page_server, True),
                     "journal": (self._page_journal, False), "general": (self._page_general, True),
                     "camera": (self._page_camera, False), "performance": (self._page_performance, True),
                     "diag": (self._page_diag, True), "account": (self._page_account, True)}
@@ -440,7 +442,8 @@ class SettingsDialog(QtWidgets.QDialog):
         w, f = _form_page()
         grid = QtWidgets.QGridLayout()
         grid.setHorizontalSpacing(kde.LARGE * 2)
-        columns = [("email", tr("Сразу на почту")), ("log", tr("В журнал")), ("digest", tr("В отчёт"))]
+        columns = [("email", tr("Сразу на почту")), ("log", tr("В журнал")), ("digest", tr("В отчёт")),
+                   ("server", tr("На сервер"))]
         for c, (_, title) in enumerate(columns, 1):
             lbl = QtWidgets.QLabel(title)
             fnt = lbl.font()
@@ -464,7 +467,8 @@ class SettingsDialog(QtWidgets.QDialog):
         kde.add_section(f, tr("Куда направлять события"), first=True)
         f.addRow(grid)
         kde.add_hint(f, tr("Для контроля взгляда «Сразу на почту» — одно письмо, если взгляд не на экране "
-                           "дольше времени, заданного на странице «Контроль взгляда»."), span=True)
+                           "дольше времени, заданного на странице «Контроль взгляда». «На сервер» действует, "
+                           "если отправка включена на странице «Сервер событий»."), span=True)
         self.save_snaps = QtWidgets.QCheckBox(tr("Сохранять снимок с камеры для событий в журнале"))
         f.addRow(self.save_snaps)
 
@@ -518,6 +522,45 @@ class SettingsDialog(QtWidgets.QDialog):
         f.addRow("", self.attach_snap)
         f.addRow("", kde.hbox(kde.button(tr("Отправить тестовое письмо"), "mail-send", self._test_mail)))
         return w
+
+    def _page_server(self) -> QtWidgets.QWidget:
+        from ..server import EVENT_TYPES, TEST_EVENT_TYPE
+        import socket
+
+        w, f = _form_page()
+        self.server_on = QtWidgets.QCheckBox(tr("Отправлять события на сервер"))
+        f.addRow(self.server_on)
+        kde.add_hint(f, tr("Каждое событие уходит отдельным запросом HTTP POST в формате JSON. Какие события "
+                           "отправлять — столбец «На сервер» на странице «Уведомления»."), span=True)
+        kde.add_section(f, tr("Сервер"))
+        self.server_url = QtWidgets.QLineEdit()
+        self.server_url.setPlaceholderText("http://192.168.52.172:9996/bsai/core/analyzer/event")
+        f.addRow(tr("Адрес:"), self.server_url)
+        self.server_analyzer = QtWidgets.QLineEdit()
+        self.server_analyzer.setPlaceholderText(socket.gethostname())
+        f.addRow(tr("Идентификатор устройства:"), self.server_analyzer)
+        kde.add_hint(f, tr("Поле analyzerId. Если не задан — имя компьютера."))
+        self.server_camera = QtWidgets.QLineEdit()
+        self.server_camera.setPlaceholderText("camera0")
+        f.addRow(tr("Идентификатор камеры:"), self.server_camera)
+        kde.add_hint(f, tr("Поле cameraId."))
+        types = "\n".join(sorted(set(EVENT_TYPES.values())) + [TEST_EVENT_TYPE])
+        f.addRow("", kde.hbox(kde.button(tr("Отправить тестовое событие"), "document-send", self._test_server),
+                              kde.ContextualHelpButton(
+                                  tr("Типы событий (eventType):") + "\n" + types + "\n\n"
+                                  + tr("В payload: person_id — имя распознанного лица, «unknown» — лицо не из "
+                                       "базы; temp — температура лица с тепловизора; mask — маска на лице "
+                                       "(true/false). Пустая строка — значения нет.")),
+                              spacing=kde.SMALL))
+        kde.add_section(f, tr("Отправка"))
+        self.server_state = kde.value_label("—")
+        f.addRow(tr("Состояние:"), self.server_state)
+        self.server_on.toggled.connect(self._server_toggled)
+        return w
+
+    def _server_toggled(self, on: bool) -> None:
+        for w in (self.server_url, self.server_analyzer, self.server_camera):
+            w.setEnabled(on)
 
     def _page_journal(self) -> QtWidgets.QWidget:
         w = QtWidgets.QWidget()
@@ -784,7 +827,13 @@ class SettingsDialog(QtWidgets.QDialog):
             boxes["email"].setChecked(route.email)
             boxes["log"].setChecked(route.log)
             boxes["digest"].setChecked(route.digest)
+            boxes["server"].setChecked(route.server)
         self.save_snaps.setChecked(c.notify.save_snapshots)
+        self.server_on.setChecked(c.server.enabled)
+        self.server_url.setText(c.server.url)
+        self.server_analyzer.setText(c.server.analyzer_id)
+        self.server_camera.setText(c.server.camera_id)
+        self._server_toggled(c.server.enabled)
         s = c.schedule
         self.sched_mode.setCurrentIndex(max(0, self.sched_mode.findData(s.mode)))
         self.sched_interval.setValue(s.interval_min)
@@ -883,8 +932,12 @@ class SettingsDialog(QtWidgets.QDialog):
         e.attach_snapshot = self.attach_snap.isChecked()
         for key, boxes in self.routes.items():
             r = c.notify.routes[key]
-            r.email, r.log, r.digest = (boxes[k].isChecked() for k in ("email", "log", "digest"))
+            r.email, r.log, r.digest, r.server = (boxes[k].isChecked() for k in ("email", "log", "digest", "server"))
         c.notify.save_snapshots = self.save_snaps.isChecked()
+        c.server.enabled = self.server_on.isChecked()
+        c.server.url = self.server_url.text().strip()
+        c.server.analyzer_id = self.server_analyzer.text().strip()
+        c.server.camera_id = self.server_camera.text().strip()
         s = c.schedule
         s.mode = self.sched_mode.currentData()
         s.interval_min = self.sched_interval.value()
@@ -895,7 +948,7 @@ class SettingsDialog(QtWidgets.QDialog):
 
     def _validate(self, c: Config) -> bool:
         """Ошибки — на странице, где их исправлять; окно не закрывается, пока они есть."""
-        for page in ("notify", "lock", "mail"):
+        for page in ("notify", "lock", "mail", "server"):
             if self.pages[page].message.kind == kde.MessageWidget.ERROR:
                 self.pages[page].message.hide()
         problem = None
@@ -905,6 +958,8 @@ class SettingsDialog(QtWidgets.QDialog):
                     problem = ("notify", tr("Укажите время отчёта, например 09:00, 18:00."))
             except ValueError as exc:
                 problem = ("notify", str(exc))
+        if problem is None and c.server.enabled and not c.server.url.lower().startswith(("http://", "https://")):
+            problem = ("server", tr("Укажите адрес сервера, например http://192.168.52.172:9996/bsai/core/analyzer/event."))
         if problem is None and c.lock.method == "custom" and not c.lock.custom_command:
             problem = ("lock", tr("Укажите команду блокировки или выберите способ «Автоматически»."))
         if problem is not None:
@@ -999,6 +1054,8 @@ class SettingsDialog(QtWidgets.QDialog):
                        closed=tr(" (глаза закрыты)") if s.eyes_closed else ""))
         elif cur == "notify" and self.app.scheduler.next_run:
             self.sched_next.setText(self.app.scheduler.next_run.strftime("%Y-%m-%d %H:%M"))
+        elif cur == "server":
+            self.server_state.setText(self._server_text())
 
     def _refresh_status(self, st) -> None:
         M = kde.MessageWidget
@@ -1017,6 +1074,11 @@ class SettingsDialog(QtWidgets.QDialog):
         elif self.cfg.gaze.enabled and st.gaze_suspended:
             kind, text = M.WARNING, tr("Контроль взгляда приостановлен: нужна калибровка мониторов.")
             fix = [(tr("Калибровать…"), "crosshairs", lambda: self._calibrate(None))]
+        elif self.cfg.server.enabled and getattr(getattr(self.app, "server", None), "last_error", ""):
+            srv = self.app.server
+            kind, text = M.WARNING, tr("Сервер событий недоступен: {err}. Событий в очереди: {n}.",
+                                       err=srv.last_error, n=srv.queued)
+            fix = [(tr("Открыть настройки сервера"), "network-server", lambda: self.show_page("server"))]
         elif not self.app.db.persons():
             kind, text = M.WARNING, tr("Нет авторизованных лиц — работает только блокировка при отсутствии людей.")
             fix = [(tr("Добавить лицо…"), "list-add-user", self._face_add)]
@@ -1357,6 +1419,33 @@ class SettingsDialog(QtWidgets.QDialog):
     def _digest_now(self) -> None:
         if self._apply():
             self._run_async("notify", lambda: self.app.scheduler.send_digest(force=True))
+
+    def _server_text(self) -> str:
+        srv = getattr(self.app, "server", None)
+        if srv is None or not self.app.cfg.server.enabled:
+            return tr("отправка выключена")
+        text = tr("отправлено: {sent}; в очереди: {queued}", sent=srv.sent, queued=srv.queued)
+        if srv.last_error:
+            text += "; " + tr("сервер недоступен: {err}", err=srv.last_error)
+        elif srv.last_ok:
+            text += "; " + tr("последняя отправка: {t}", t=datetime.fromtimestamp(srv.last_ok).strftime("%H:%M:%S"))
+        return text
+
+    def _test_server(self) -> None:
+        cfg = self._collect().server
+        if not cfg.url.lower().startswith(("http://", "https://")):
+            self._msg("server", kde.MessageWidget.ERROR,
+                      tr("Укажите адрес сервера, например http://192.168.52.172:9996/bsai/core/analyzer/event."))
+            return
+        from ..server import ServerSender
+
+        def fn():
+            cfg.enabled = True
+            ok, text = ServerSender(cfg).send_test()
+            return ok, (tr("Сервер принял тестовое событие: {msg}", msg=text) if ok
+                        else tr("Сервер не принял тестовое событие: {err}. Проверьте адрес и что сервер "
+                                "доступен с этого компьютера.", err=text))
+        self._run_async("server", fn)
 
     def _test_lock(self) -> None:
         c = self._collect()

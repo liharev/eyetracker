@@ -75,6 +75,7 @@ class Engine:
         self.active_backend = accel.CPU
         self._sets = {}
         self._gazes = {}
+        self._masks = {}             # модель маски по ускорителям (загружается при первом событии)
         self._selector: Optional[accel.OffloadSelector] = None
         self._offload_t = -1e9
         self._probe_t = -1e9
@@ -196,6 +197,10 @@ class Engine:
         p = self.cfg.processing
         self._drop_gaze()
         self._sets = {}
+        for m in self._masks.values():
+            if m is not None:
+                m.close()
+        self._masks = {}
         self.npu_error = self.dx_error = ""
         self._selector = None
         self._dx_ready = False
@@ -278,6 +283,9 @@ class Engine:
     def _unload_dx(self) -> None:
         """Выгрузка моделей с DX-M1M: прошивка обесточит ядра NPU платы (0 мВ)."""
         self._sets.pop(accel.DX, None)
+        m = self._masks.pop(accel.DX, None)
+        if m is not None:
+            m.close()
         g = self._gazes.pop(accel.DX, None)
         if g:
             g.close()
@@ -475,6 +483,7 @@ class Engine:
         fps_t, fps_n = time.monotonic(), 0
         was_paused = False
         no_frame_since = time.monotonic()
+        camera_failed = False
         while not self._stop.is_set():
             loop_start = time.monotonic()
             self._apply_pending_config()
@@ -487,11 +496,17 @@ class Engine:
             frame, frame_t, seq = self.camera.read(timeout=1.0)
             if frame is None or seq == last_seq:
                 if time.monotonic() - no_frame_since > 3.0:
-                    self._set_status(state="camera_error",
-                                     message=self.camera.last_error or i18n.tr("Нет кадров с камеры"))
+                    msg = self.camera.last_error or i18n.tr("Нет кадров с камеры")
+                    if not camera_failed:
+                        camera_failed = True
+                        self.publish_system("camera_error", i18n.tr("Камера не работает: {msg}", msg=msg))
+                    self._set_status(state="camera_error", message=msg)
                     self._set_stage(GazeStage.NORMAL)
                     self._stop.wait(0.5)
                 continue
+            if camera_failed:
+                camera_failed = False
+                self.publish_system("camera_restored", i18n.tr("Камера снова работает"))
             last_seq = seq
             no_frame_since = time.monotonic()
             now = time.monotonic()
@@ -610,7 +625,10 @@ class Engine:
                               screen_locked)
             result = self.policy.update(obs)
             for pe in result.events:
-                self._publish(pe.category, pe.type, pe.message, pe.details, frame)
+                details = pe.details
+                if self.dispatcher.wants_server(pe.category):
+                    details = dict(details, **self._face_fields(pe, tracks, target, frame, db_empty))
+                self._publish(pe.category, pe.type, pe.message, details, frame)
             if result.lock_reason:
                 self._do_lock()
             self._set_stage(result.gaze_stage)
@@ -652,6 +670,72 @@ class Engine:
         self._last_full_scan = now
         self._expected_faces = dets.shape[0]
         return dets
+
+    # -------------------------------------------------------------- лицо события
+    @staticmethod
+    def _event_track(pe, tracks: List[Track], target: Optional[Track]) -> Optional[Track]:
+        """Лицо, к которому относится событие (для сервера событий): распознанное, постороннее,
+        пользователь, за взглядом которого следим; None — событие без лица."""
+        d = pe.details
+        if pe.category == "recognition" and pe.type == "authorized_recognized":
+            return next((t for t in tracks if t.person_id and t.person_id == d.get("person_id")), None)
+        if pe.category == "recognition":
+            return next((t for t in tracks if t.id == d.get("track_id")), None)
+        if pe.category == "gaze":
+            return target
+        if pe.category in ("lock_stranger", "lock_unauthorized"):
+            unknown = [t for t in tracks if t.status == UNKNOWN]
+            return max(unknown or tracks, key=lambda t: t.area, default=None)
+        if pe.category == "presence" and pe.type == "person_appeared":
+            return max(tracks, key=lambda t: t.area, default=None)
+        return None
+
+    def _face_fields(self, pe, tracks: List[Track], target: Optional[Track], frame, db_empty: bool) -> dict:
+        """person — имя / «unknown» / «» (лица нет или не распознано); mask — True / False / None."""
+        tr = self._event_track(pe, tracks, target)
+        if tr is None:
+            return {"person": "", "mask": None}
+        if tr.status == AUTHORIZED and tr.name:
+            person = tr.name
+        elif tr.status == UNKNOWN or db_empty:
+            person = "unknown"
+        else:
+            person = ""
+        mask = None
+        detector = self._mask_detector()
+        if detector is not None and frame is not None:
+            try:
+                mask = bool(detector.check(frame, tr.row))
+            except Exception as exc:  # noqa: BLE001
+                log.warning("Маска не определена: %s", exc)
+        return {"person": person, "mask": mask}
+
+    def _mask_detector(self):
+        """Модель маски на том же ускорителе, что и остальные нейросети (загружается при первом событии)."""
+        from .vision.mask import MaskDetector
+
+        backend = self.active_backend
+        if backend in self._masks:
+            return self._masks[backend]
+        det = None
+        npu = {accel.RK: models.find_rknn("face_mask_260.rknn"),
+               accel.DX: models.find_dxnn("face_mask_260.dxnn")}.get(backend)
+        if npu is not None:
+            try:
+                det = MaskDetector(npu_path=npu, core=self.cfg.processing.npu_core)
+            except Exception as exc:  # noqa: BLE001
+                log.warning("Модель маски на %s не запустилась: %s — используется CPU", accel.NAMES[backend], exc)
+        if det is None:
+            onnx = models.find_in("mask", "face_mask_260.onnx")
+            if onnx is not None:
+                try:
+                    det = MaskDetector(onnx_path=onnx)
+                except Exception as exc:  # noqa: BLE001
+                    log.warning("Модель маски не загружена: %s", exc)
+        if det is not None:
+            log.info("Модель маски: %s", det.method)
+        self._masks[backend] = det
+        return det
 
     # -------------------------------------------------------------- actions
     def _publish(self, category: str, etype: str, message: str, details: dict, frame: Optional[np.ndarray]) -> None:

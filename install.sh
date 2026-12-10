@@ -55,6 +55,10 @@ if [ "$WITH_LITERT" != "0" ]; then
         echo "!! LiteRT недоступен для этой платформы — модель будет выполняться через OpenCV"
 fi
 
+echo "==> Модель «маска на лице» (CPU; для NPU — models/rknn и models/dxnn)"
+mkdir -p "$APP_HOME/models/mask"
+cp "$SRC"/models/mask/*.onnx "$APP_HOME/models/mask/"
+
 echo "==> Установка программы"
 "$VENV/bin/pip" install --no-deps --force-reinstall "$SRC"
 

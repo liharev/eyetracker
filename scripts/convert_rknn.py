@@ -44,6 +44,11 @@ SPECS = {
     "face_landmarks_256.rknn": dict(src="face_landmarker.task", kind="tflite", input=None,
                                     shape=[1, 256, 256, 3], mean=[0, 0, 0], std=[255, 255, 255],
                                     note="478 точек лица, вырезка 256×256 (RGB, 0..255 → 0..1)"),
+    # маска на лице (AIZOO FaceMaskDetection): models/mask/face_mask_260.onnx из репозитория
+    # (scripts/prepare_mask_model.py), деление на 255 — внутри графа
+    "face_mask_260.rknn": dict(src="face_mask_260.onnx", kind="onnx", input="image", repo="mask",
+                               shape=[1, 3, 260, 260], mean=[0, 0, 0], std=[1, 1, 1],
+                               note="маска на лице: вырезка 260×260 вокруг лица (RGB, 0..255)"),
 }
 
 
@@ -63,7 +68,8 @@ def build(rknn_cls, spec: dict, models: Path, tmp: Path):
     extra = {"disable_rules": ["fuse_pad_into_conv"]} if via_onnx else {}
     r.config(target_platform="rk3588", mean_values=[spec["mean"]], std_values=[std], **extra)
     if spec["kind"] == "onnx":
-        ret = r.load_onnx(str(models / spec["src"]), inputs=[spec["input"]], input_size_list=[spec["shape"]])
+        src = ROOT / "models" / spec["repo"] / spec["src"] if spec.get("repo") else models / spec["src"]
+        ret = r.load_onnx(str(src), inputs=[spec["input"]], input_size_list=[spec["shape"]])
     elif via_onnx:
         # TFLite → ONNX через tf2onnx (вход NCHW 0..255, деление на 255 внутри графа) — без TensorFlow здесь
         from convert_dxnn import prepare_landmarks
@@ -138,6 +144,16 @@ def check(name: str, r, models: Path, images) -> str:
             b = np.asarray(r.inference(inputs=[cv2.cvtColor(aligned, cv2.COLOR_BGR2RGB)], data_format="nhwc")[0]).ravel()
             cos = float(a @ b / np.linalg.norm(a) / np.linalg.norm(b))
             lines.append(f"сходство с CPU {cos:.4f}")
+        elif name.startswith("face_mask"):
+            from eyetracker.vision.mask import crop, decide
+            rgb = crop(lb, row)
+            net = cv2.dnn.readNetFromONNX(str(ROOT / "models" / "mask" / "face_mask_260.onnx"))
+            net.setInput(cv2.dnn.blobFromImage(rgb, 1.0, (260, 260)))
+            ref_o = net.forward(list(net.getUnconnectedOutLayersNames()))
+            got_o = [np.asarray(o) for o in r.inference(inputs=[rgb[None]], data_format="nhwc")]
+            err = max(np.abs(np.sort(a.ravel()) - np.sort(b.ravel())).max() for a, b in zip(ref_o, got_o))
+            same = "совпало" if decide(ref_o) == decide(got_o) else "НЕ совпало"
+            lines.append(f"расхождение оценок {err:.3f}, решение {same}")
         elif name.startswith("iris"):
             sys.path.insert(0, str(ROOT))
             from eyetracker.vision.iris import EYES, eye_transform

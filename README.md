@@ -189,8 +189,8 @@ git clone <репозиторий> eyetracker && cd eyetracker
                                                 ▼
                            Policy: правила 1–6 (чистая логика, покрыта тестами)
                                                 │
-          ┌────────────────────┬────────────────┼───────────────────────┐
-     блокировка экрана   рамка / звук      журнал SQLite        e-mail (сразу / отчёт)
+          ┌───────────────┬───────────────┼──────────────────┬─────────────────────┐
+   блокировка экрана  рамка / звук   журнал SQLite   e-mail (сразу / отчёт)   сервер событий (HTTP)
 ```
 
 * **Взгляд** = поворот головы (матрица трансформации лица) + поворот глаз (положение радужки
@@ -205,6 +205,34 @@ git clone <репозиторий> eyetracker && cd eyetracker
   `loginctl LockedHint`), то после разблокировки при сохраняющемся условии экран блокируется
   снова через заданный интервал; иначе — один раз на каждый эпизод.
 
+### Сервер событий (версия 1.8)
+
+События можно отправлять на сервер — страница «Сервер событий»: адрес, идентификатор устройства
+(`analyzerId`, по умолчанию имя компьютера) и камеры (`cameraId`); какие события отправлять — столбец
+«На сервер» на странице «Уведомления» (по умолчанию события 1–6). Каждое событие — отдельный
+`POST` с JSON:
+
+```json
+{"analyzerId": "rock-5t", "eventType": "SCREEN_LOCKED_STRANGER", "cameraId": "camera0",
+ "timestamp": 1684381346000,
+ "payload": {"person_id": "unknown", "temp": "", "mask": false}}
+```
+
+* `timestamp` — миллисекунды от 1970-01-01 UTC;
+* `person_id` — имя распознанного лица, `unknown` — лицо не из базы, `""` — в событии нет лица;
+* `temp` — температура лица с тепловизора (тепловизора пока нет — `""`);
+* `mask` — маска на лице (`true` / `false`, `""` — лица нет). Определяется моделью
+  AIZOO FaceMaskDetection (MIT) на NPU — только для событий, уходящих на сервер (`models/mask/README.md`).
+
+Типы событий (`eventType`): `PERSON_APPEARED`, `PERSON_LEFT`, `AUTHORIZED_FACE`, `UNKNOWN_FACE`,
+`SCREEN_LOCKED_ABSENCE`, `SCREEN_LOCKED_UNAUTHORIZED`, `SCREEN_LOCKED_STRANGER`, `SCREEN_LOCK_FAILED`,
+`GAZE_AWAY_BORDER`, `GAZE_AWAY_BLINK`, `GAZE_AWAY_SOUND`, `GAZE_AWAY_LONG`, `GAZE_RETURNED`, `GAZE_ALERT_RESET`;
+служебные: `APP_STARTED`, `APP_STOPPED`, `MONITORING_PAUSED`, `MONITORING_RESUMED`, `ADMIN_LOGIN`,
+`ADMIN_LOGIN_FAILED`, `ADMIN_CREDENTIALS_SET`, `PASSWORD_CHANGED`, `SETTINGS_CHANGED`, `FACE_ADDED`, `FACE_REMOVED`,
+`LOG_CLEARED`, `GAZE_CALIBRATED`, `MONITORS_CHANGED`, `ACCELERATOR_SWITCHED`, `CAMERA_ERROR`, `CAMERA_RESTORED`;
+кнопка проверки отправляет `TEST_EVENT`. Пока сервер недоступен, события копятся в очереди на диске
+(до 5000) и уходят по порядку, когда связь восстановится.
+
 ## Файлы
 
 | Путь | Содержимое |
@@ -212,6 +240,7 @@ git clone <репозиторий> eyetracker && cd eyetracker
 | `~/.config/eyetracker/config.json` | настройки (права 0600; там же пароль SMTP) |
 | `~/.local/share/eyetracker/faces/` | база лиц (векторы признаков + фото) |
 | `~/.local/share/eyetracker/events.db` | журнал событий (SQLite), `snapshots/` — снимки |
+| `~/.local/share/eyetracker/server_queue.jsonl` | очередь событий для сервера, пока он недоступен |
 | `~/.local/share/eyetracker/sounds/` | встроенные (`builtin/`) и загруженные (`custom/`) сигналы |
 | `~/.local/share/eyetracker/models/` | модели нейросетей |
 | `~/.local/share/eyetracker/eyetracker.log` | технический журнал |

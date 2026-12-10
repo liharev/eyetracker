@@ -89,6 +89,15 @@ def find_rknn(filename: str) -> Optional[Path]:
     return None
 
 
+def find_in(subdir: str, filename: str) -> Optional[Path]:
+    """Модель из подпапки models/ (например, models/mask/) в каталоге данных или в исходниках."""
+    for d in search_dirs():
+        candidate = d / subdir / filename
+        if candidate.is_file() and candidate.stat().st_size > 0:
+            return candidate
+    return None
+
+
 def find_dxnn(filename: str) -> Optional[Path]:
     """Модель для DEEPX DX-M1M (.dxnn): models/dxnn/ в каталоге данных или в исходниках."""
     for d in search_dirs():

@@ -249,13 +249,15 @@ class DiagnosticsTab(QtWidgets.QWidget):
         f.addRow("", self.proc_info)
         v.addWidget(box)
 
-        box, f = _group(tr("Диск и почта"))
+        box, f = _group(tr("Диск, почта и сервер"))
         self.disk = Gauge()
         self.disk_info = kde.value_label()
         self.mail_info = kde.value_label()
         f.addRow(tr("Свободно на диске:"), self.disk)
         f.addRow("", self.disk_info)
         f.addRow(tr("Почта:"), self.mail_info)
+        self.server_info = kde.value_label()
+        f.addRow(tr("Сервер событий:"), self.server_info)
         v.addWidget(box)
         v.addStretch(1)
 
@@ -378,6 +380,14 @@ class DiagnosticsTab(QtWidgets.QWidget):
         q = self.app.mailer._queue.qsize()
         err = self.app.mailer.last_error
         self.mail_info.setText(tr("в очереди писем: {n}; последняя ошибка: {err}", n=q, err=err or tr("нет")))
+        srv = getattr(self.app, "server", None)
+        if srv is None or not self.app.cfg.server.enabled:
+            self.server_info.setText(tr("отправка выключена"))
+        else:
+            self.server_info.setText(tr("отправлено: {sent}; в очереди: {queued}; последняя ошибка: {err}",
+                                        sent=srv.sent, queued=srv.queued, err=srv.last_error or tr("нет")))
+            if srv.last_error:
+                levels.append(1)
 
         worst = max(levels) if levels else 0
         kind = (kde.MessageWidget.POSITIVE, kde.MessageWidget.WARNING, kde.MessageWidget.ERROR)[worst]

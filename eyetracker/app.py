@@ -15,6 +15,7 @@ from .config import Config, ConfigStore
 from .engine import Engine, EngineStatus
 from .events import Event, EventDispatcher, EventStore
 from .mailer import DigestScheduler, Mailer
+from .server import ServerSender
 from .overlay import BorderOverlay
 from .i18n import app_name, tr
 from .policy import GazeStage, stage_text
@@ -51,6 +52,8 @@ class TrayApp(QtCore.QObject):
         self.store = EventStore(paths.events_db(), paths.snapshots_dir())
         self.mailer = Mailer(cfg.email)
         self.dispatcher = EventDispatcher(cfg, self.store, self.mailer)
+        self.server = ServerSender(cfg.server, paths.data_dir() / "server_queue.jsonl")
+        self.dispatcher.server = self.server
         self.scheduler = DigestScheduler(lambda: self.cfg, self.store, self.mailer,
                                          paths.data_dir() / "state.json")
         self.engine = Engine(cfg, self.db, self.dispatcher, allow_download=allow_download)
@@ -106,6 +109,7 @@ class TrayApp(QtCore.QObject):
         self._theme_timer.start(5000)
         self.engine.start()
         self.scheduler.start()
+        self.server.start()
         self._daily()
         self.publish_system("app_started", tr("{app} запущен (Qt: {qt})", app=app_name(), qt=QT_API))
         # мониторы: отслеживание изменений и калибровка зоны взгляда для каждого
@@ -234,6 +238,7 @@ class TrayApp(QtCore.QObject):
         self.engine.stop()
         self.scheduler.stop()
         self.mailer.stop()
+        self.server.stop()
         self.store.close()
         self.tray.hide()
 
@@ -260,6 +265,7 @@ class TrayApp(QtCore.QObject):
         self.engine.apply_config(self.cfg)
         self.dispatcher.set_config(self.cfg)
         self.mailer.set_config(self.cfg.email)
+        self.server.set_config(self.cfg.server)
         if old.schedule != self.cfg.schedule:
             self.scheduler.reschedule()
         g = self.cfg.gaze
