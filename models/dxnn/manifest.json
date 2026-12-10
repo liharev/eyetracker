@@ -46,6 +46,12 @@
         "split": "iris_64.split.json",
         "split_sha256": "c2d6366ebc29065327b059cca82c82162ea53db665e43a04ef31df190ee8225c"
       }
+    },
+    "face_mask_260.dxnn": {
+      "sha256": "3923d36c5f755f3037862be3080619c96f115b110273c76a5e1284366aa208aa",
+      "source": "face_mask_260.onnx",
+      "note": "маска на лице (AIZOO FaceMaskDetection, MIT): вырезка 260×260 вокруг лица (RGB, 0..255), INT8 + Q-PRO; калибровка — лица с масками и без",
+      "input": "uint8 NHWC 260×260×3"
     }
   }
 }

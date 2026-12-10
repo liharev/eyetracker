@@ -10,6 +10,7 @@
 | `sface_112.dxnn` | SFace 2021dec (OpenCV Zoo) | Apache-2.0 |
 | `face_landmarks_256.dxnn` | MediaPipe Face Landmarker | Apache-2.0 |
 | `iris_64.dxnn` | MediaPipe Iris | Apache-2.0 |
+| `face_mask_260.dxnn` | AIZOO FaceMaskDetection (`models/mask/`) | MIT |
 | `*.tail.onnx`, `*.split.json` | выходные слои тех же моделей (FP32) | как у исходной модели |
 
 Все модели принимают `uint8` 0..255 в порядке NHWC — ровно те массивы, что подаются на встроенный NPU;
