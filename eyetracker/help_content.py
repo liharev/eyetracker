@@ -187,8 +187,8 @@ SECTIONS: List[Tuple[str, str, str, List[HelpItem]]] = [
            "gaze.monitors", "monitor_list"),
          H("Калибровать все…",
            "Калибровка каждого отмеченного монитора по очереди. Сначала — около 20 секунд движений головой: "
-           "в центре экрана точка, под ней — фигура, которая поворачивает голову, наклоняет её к плечам и "
-           "кивает; повторяйте движения, не сводя глаз с точки. По этим кадрам программа узнаёт, как ваши "
+           "на переносице фигуры — точка, а голова фигуры поворачивается, наклоняется к плечам и кивает вокруг "
+           "неё; повторяйте движения, не сводя глаз с точки. По этим кадрам программа узнаёт, как ваши "
            "глаза поворачиваются, когда двигается голова, — тогда наклон или поворот головы при взгляде на "
            "экран не включает рамку. Затем на каждом мониторе появляются 5 точек (центр и углы), на которые "
            "нужно посмотреть, около 15 секунд на монитор. Выполняйте сидя в обычном рабочем положении; затем "
@@ -197,9 +197,9 @@ SECTIONS: List[Tuple[str, str, str, List[HelpItem]]] = [
            "взгляд во время калибровки оценивается сразу на обоих ускорителях и для каждого сохраняется своя "
            "зона: DX-M1M считает в INT8, и его углы взгляда смещены на 2–3° относительно встроенного NPU. "
            "Ручная правка зоны действует на оба ускорителя.",
-           "Calibrates each checked monitor in turn. First — about 20 seconds of head movements: a dot in the "
-           "center of the screen and a figure below it that turns its head, tilts it to the shoulders and "
-           "nods; repeat the movements without taking your eyes off the dot. From these frames the program "
+           "Calibrates each checked monitor in turn. First — about 20 seconds of head movements: a dot sits on "
+           "the bridge of a figure's nose, and the figure's head turns, tilts to the shoulders and nods "
+           "around it; repeat the movements without taking your eyes off the dot. From these frames the program "
            "learns how your eyes rotate when the head moves, so that tilting or turning the head while looking "
            "at the screen does not show the border. Then 5 dots (center and corners) appear on each monitor "
            "for you to look at, about 15 seconds per monitor. Do it sitting in your usual working position; "

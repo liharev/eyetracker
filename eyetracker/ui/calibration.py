@@ -1,8 +1,8 @@
 """Калибровка взгляда.
 
-1. Движение головы (только в первом окне последовательности): в центре — точка, под ней — анимированная
-   голова, которая поворачивается, наклоняется к плечам и кивает, не сводя глаз с точки. Человек повторяет
-   движения; по этим кадрам подбирается модель глаза (vision.gaze.fit_eye_model) — тогда поворот головы
+1. Движение головы (только в первом окне последовательности): точка — на переносице анимированной головы,
+   которая поворачивается, наклоняется к плечам и кивает вокруг этой неподвижной точки (если бы точка была
+   отдельно, взгляд невольно уходил бы на лицо фигуры). Человек повторяет движения, глядя на точку; по этим кадрам подбирается модель глаза (vision.gaze.fit_eye_model) — тогда поворот головы
    при взгляде на ту же точку не уводит взгляд из зоны.
 2. Пять точек на каждом мониторе: из них — зона «взгляд на этот монитор» в системе модели глаза.
 """
@@ -262,8 +262,8 @@ class CalibrationWindow(QtWidgets.QWidget):
         if self.phase == "intro":
             text = tr("Калибровка взгляда") + "\n\n"
             if self.head_step:
-                text += tr("Сначала — движения головой: смотрите на точку в центре и повторяйте движения "
-                           "фигуры под ней.\nПотом — 5 точек на экране: просто смотрите на них.")
+                text += tr("Сначала — движения головой: смотрите на точку на лице фигуры и повторяйте её "
+                           "движения.\nПотом — 5 точек на экране: просто смотрите на них.")
             else:
                 text += tr("Сядьте в обычное рабочее положение и смотрите на появляющиеся точки — так же, "
                            "как при работе.")
@@ -282,9 +282,10 @@ class CalibrationWindow(QtWidgets.QWidget):
             p.drawText(self.rect().adjusted(0, 0, 0, -40), Qt.AlignmentFlag.AlignHCenter | Qt.AlignmentFlag.AlignBottom,
                        tr("Точка {i} из {n}", i=self.idx + 1, n=len(POINTS)))
 
-    def _dot(self, p, pal, c: QtCore.QPointF, active: bool) -> None:
-        r = max(14, self.height() // 45)
-        p.setPen(Qt.PenStyle.NoPen)
+    def _dot(self, p, pal, c: QtCore.QPointF, active: bool, r: float = 0.0) -> None:
+        r = r or max(14, self.height() // 45)
+        # тёмный ободок — точка видна и на светлом лице фигуры
+        p.setPen(QtGui.QPen(pal.color(QtGui.QPalette.ColorRole.WindowText), max(1.5, r / 8)))
         # жёлто-оранжевая — «приготовьтесь», цвет выделения — «смотрите сюда»
         p.setBrush(pal.color(QtGui.QPalette.ColorRole.Highlight) if active else kde.scheme_color("neutral"))
         p.drawEllipse(c, r, r)
@@ -293,7 +294,9 @@ class CalibrationWindow(QtWidgets.QWidget):
 
     def _paint_head_step(self, p, pal) -> None:
         w, h = self.width(), self.height()
-        target = QtCore.QPointF(w / 2, h * 0.42)
+        # точка, на которую смотреть, неподвижна и совпадает с переносицей фигуры: голова двигается вокруг
+        # неё — иначе взгляд невольно уходит с точки на лицо фигуры
+        target = QtCore.QPointF(w / 2, h * 0.47)
         recording = self.phase == "head"
         t = self._now() - self._head_t0
         if self.phase == "head_intro":
@@ -302,14 +305,9 @@ class CalibrationWindow(QtWidgets.QWidget):
             kind, yaw, roll, nod = "turn", 0.0, 0.0, 0.0
         else:
             kind, yaw, roll, nod = head_pose_at(min(t, HEAD_STEP_S * len(HEAD_MOTIONS) - 1e-3))
-        size = h * 0.17
-        neck = QtCore.QPointF(w / 2, h * 0.86)
-        eyes = self._paint_figure(p, pal, neck, size, yaw, roll, nod)
-        # линия взгляда фигуры — всегда на точку
-        pen = QtGui.QPen(kde.inactive_text(self), 2, Qt.PenStyle.DashLine)
-        p.setPen(pen)
-        p.drawLine(eyes, target)
-        self._dot(p, pal, target, recording)
+        size = h * 0.22
+        self._paint_figure(p, pal, target, size, yaw, roll, nod)
+        self._dot(p, pal, target, recording, size * 0.09)
         # подписи
         p.setPen(pal.color(QtGui.QPalette.ColorRole.WindowText))
         top = QtCore.QRectF(0, h * 0.05, w, h * 0.22)
@@ -329,54 +327,56 @@ class CalibrationWindow(QtWidgets.QWidget):
                        Qt.AlignmentFlag.AlignHCenter | Qt.AlignmentFlag.AlignTop,
                        tr("Осталось {n} с", n=int(math.ceil(left))))
 
-    def _paint_figure(self, p, pal, neck: QtCore.QPointF, size: float, yaw: float, roll: float,
-                      nod: float) -> QtCore.QPointF:
-        """Голова и плечи; поворот — смещением черт лица, наклон — поворотом вокруг шеи, кивок — сдвигом
-        черт вверх-вниз. Возвращает точку между глазами (в координатах окна)."""
+    def _paint_figure(self, p, pal, origin: QtCore.QPointF, size: float, yaw: float, roll: float,
+                      nod: float) -> None:
+        """Голова и плечи вокруг неподвижной точки origin (переносица). Поворот и кивок — смещением контура
+        головы, ушей и шеи относительно черт лица; наклон — вращением головы вокруг точки."""
         line = pal.color(QtGui.QPalette.ColorRole.WindowText)
         face = pal.color(QtGui.QPalette.ColorRole.Base)
         pen = QtGui.QPen(line, max(2.0, size / 40))
+        sy, sn = math.sin(math.radians(yaw)), math.sin(math.radians(nod))
+        squash = math.cos(math.radians(yaw)) ** 2
+        # контур головы смещается противоположно повороту и кивку (черты лица остаются у точки)
+        hc = QtCore.QPointF(-sy * size * 0.45, size * 0.12 + sn * size * 0.32)
+        head = QtCore.QRectF(hc.x() - size * 0.55, hc.y() - size * 0.68, size * 1.1, size * 1.36)
+        chin = QtCore.QPointF(hc.x(), head.bottom())
         p.save()
         p.setPen(pen)
         p.setBrush(face)
-        # плечи (не наклоняются — видно, к какому плечу идёт голова)
-        sh = QtCore.QRectF(neck.x() - size * 1.3, neck.y() - size * 0.05, size * 2.6, size * 1.2)
+        p.translate(origin)
+        # плечи неподвижны (видно, к какому плечу идёт голова); шея соединяет их с головой
+        shoulders_y = size * 1.25
+        sh = QtCore.QRectF(-size * 1.35, shoulders_y, size * 2.7, size * 1.3)
+        neck_top = QtGui.QTransform().rotate(-roll).map(chin)
         p.drawChord(sh, 0, 180 * 16)
-        p.translate(neck)
-        p.rotate(-roll)                               # наклон головы к плечу
-        p.drawRect(QtCore.QRectF(-size * 0.17, -size * 0.25, size * 0.34, size * 0.3))      # шея
-        head = QtCore.QRectF(-size * 0.55, -size * 1.55, size * 1.1, size * 1.35)
-        p.drawEllipse(head)
-        cx = head.center().x() + math.sin(math.radians(yaw)) * size * 0.5
-        cy = head.center().y() - math.sin(math.radians(nod)) * size * 0.35
-        squash = math.cos(math.radians(yaw)) ** 2
-        # уши: при повороте одно уходит за голову
+        neck = QtGui.QPolygonF([neck_top + QtCore.QPointF(-size * 0.17, -size * 0.1),
+                                neck_top + QtCore.QPointF(size * 0.17, -size * 0.1),
+                                QtCore.QPointF(size * 0.19, shoulders_y + size * 0.05),
+                                QtCore.QPointF(-size * 0.19, shoulders_y + size * 0.05)])
+        p.drawPolygon(neck)
+        p.rotate(-roll)                                   # наклон головы к плечу — вокруг точки
+        # уши: при повороте дальнее уходит за голову
         for side in (-1, 1):
-            ex = side * size * 0.55
-            vis = 1.0 if side * yaw <= 0 else max(0.0, 1.0 - abs(yaw) / 15.0)
+            vis = 1.0 if side * yaw >= 0 else max(0.0, 1.0 - abs(yaw) / 15.0)
             if vis <= 0.05:
                 continue
-            p.drawEllipse(QtCore.QRectF(ex - size * 0.07 * vis, head.center().y() - size * 0.12, size * 0.14 * vis,
-                                        size * 0.26))
-        # глаза: белки и зрачки, смотрящие на зрителя (на точку)
-        ew, eh = size * 0.2 * squash, size * 0.12
-        pts = []
+            ex = hc.x() + side * size * 0.55
+            p.drawEllipse(QtCore.QRectF(ex - size * 0.07 * vis, hc.y() - size * 0.12, size * 0.14 * vis, size * 0.26))
+        p.drawEllipse(head)
+        # черта лица — у точки: глаза по сторонам от неё, ниже — нос и рот; зрачки смотрят на зрителя
+        ew, eh = size * 0.18 * squash, size * 0.11
         for side in (-1, 1):
-            ec = QtCore.QPointF(cx + side * size * 0.22 * squash, cy - size * 0.08)
+            ec = QtCore.QPointF(side * size * 0.3 * squash, 0.0)
             p.setBrush(face)
             p.drawEllipse(ec, ew / 2, eh / 2)
             p.setBrush(line)
             p.drawEllipse(ec, size * 0.045, size * 0.045)
-            pts.append(ec)
-        # нос и рот
         p.setBrush(Qt.BrushStyle.NoBrush)
-        p.drawLine(QtCore.QPointF(cx, cy), QtCore.QPointF(cx + math.sin(math.radians(yaw)) * size * 0.25, cy + size * 0.14))
-        p.drawArc(QtCore.QRectF(cx - size * 0.16 * squash, cy + size * 0.15, size * 0.32 * squash, size * 0.14),
+        nose_tip = QtCore.QPointF(sy * size * 0.22, size * 0.24)
+        p.drawLine(QtCore.QPointF(0.0, size * 0.1), nose_tip)
+        p.drawArc(QtCore.QRectF(-size * 0.17 * squash + sy * size * 0.08, size * 0.32, size * 0.34 * squash, size * 0.14),
                   200 * 16, 140 * 16)
-        mid = (pts[0] + pts[1]) / 2
-        out = p.transform().map(mid)
         p.restore()
-        return out
 
 
 class CalibrationSequence(QtCore.QObject):

@@ -960,8 +960,8 @@ EN = {
         "Let’s try again.",
     "Калибровка взгляда":
         "Gaze Calibration",
-    "Сначала — движения головой: смотрите на точку в центре и повторяйте движения фигуры под ней.\nПотом — 5 точек на экране: просто смотрите на них.":
-        "First — head movements: look at the dot in the center and repeat the movements of the figure below it.\nThen — 5 dots on the screen: just look at them.",
+    "Сначала — движения головой: смотрите на точку на лице фигуры и повторяйте её движения.\nПотом — 5 точек на экране: просто смотрите на них.":
+        "First — head movements: look at the dot on the figure’s face and repeat its movements.\nThen — 5 dots on the screen: just look at them.",
     "Сядьте в обычное рабочее положение и смотрите на появляющиеся точки — так же, как при работе.":
         "Sit in your usual working position and look at the dots as they appear — the same way you do while working.",
     "Чтобы отменить калибровку, нажмите Esc.":
