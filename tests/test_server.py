@@ -127,3 +127,42 @@ def test_mask_detector_cpu():
     assert decide(outs) == decide([o.ravel() for o in outs])        # встроенный NPU: плоские векторы
     outs[0][0, 0, 5, 5] = 20.0                                        # явная маска в одном якоре
     assert decide(outs) and decide([o.ravel() for o in outs])
+
+
+def test_mask_fallback_chain():
+    """Если модель маски на текущем ускорителе не запустилась: в «Автоматически» — второй NPU, затем
+    процессор; при ручном выборе ускорителя — сразу процессор."""
+    from eyetracker import accel
+    eng = Engine.__new__(Engine)
+    eng.cfg = Config()
+    assert eng.mask_chain(accel.DX) == [accel.DX, accel.RK, accel.CPU]
+    assert eng.mask_chain(accel.RK) == [accel.RK, accel.DX, accel.CPU]
+    assert eng.mask_chain(accel.CPU) == [accel.CPU]
+    eng.cfg.processing.accelerator = "dxm1m"
+    assert eng.mask_chain(accel.DX) == [accel.DX, accel.CPU]
+
+
+def test_mask_detector_falls_back(monkeypatch):
+    """Модель для DX-M1M не запускается → берётся модель встроенного NPU, а без NPU — CPU."""
+    from eyetracker import accel, models
+    from eyetracker.vision import mask as mask_mod
+    eng = Engine.__new__(Engine)
+    eng.cfg = Config()
+    eng.active_backend = accel.DX
+    eng._masks = {}
+    tried = []
+
+    class Fake:
+        def __init__(self, onnx_path=None, npu_path=None, core="auto"):
+            tried.append(str(npu_path or onnx_path))
+            if npu_path is not None:
+                raise RuntimeError("нет устройства")
+            self.method = "cpu"
+
+    monkeypatch.setattr(mask_mod, "MaskDetector", Fake)
+    monkeypatch.setattr(models, "find_dxnn", lambda n: Path("/x/" + n))
+    monkeypatch.setattr(models, "find_rknn", lambda n: Path("/x/" + n))
+    det = eng._mask_detector()
+    assert det.method == "cpu"
+    assert [Path(t).suffix for t in tried] == [".dxnn", ".rknn", ".onnx"]
+    assert eng._mask_detector() is det          # загружена один раз

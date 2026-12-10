@@ -710,6 +710,17 @@ class Engine:
                 log.warning("Маска не определена: %s", exc)
         return {"person": person, "mask": mask}
 
+    def mask_chain(self, backend: str) -> List[str]:
+        """Порядок ускорителей для модели маски: сначала тот, на котором сейчас работают нейросети.
+        В режиме «Автоматически», если модель на нём не запустилась, — второй NPU, затем процессор.
+        Если ускоритель выбран вручную, второй NPU не трогаем (он может быть отдан другим программам)."""
+        if backend == accel.CPU:
+            return [accel.CPU]
+        chain = [backend]
+        if self.cfg.processing.accelerator == "auto":
+            chain += [b for b in (accel.RK, accel.DX) if b != backend]
+        return chain + [accel.CPU]
+
     def _mask_detector(self):
         """Модель маски на том же ускорителе, что и остальные нейросети (загружается при первом событии)."""
         from .vision.mask import MaskDetector
@@ -718,22 +729,25 @@ class Engine:
         if backend in self._masks:
             return self._masks[backend]
         det = None
-        npu = {accel.RK: models.find_rknn("face_mask_260.rknn"),
-               accel.DX: models.find_dxnn("face_mask_260.dxnn")}.get(backend)
-        if npu is not None:
+        for b in self.mask_chain(backend):
             try:
-                det = MaskDetector(npu_path=npu, core=self.cfg.processing.npu_core)
+                if b == accel.CPU:
+                    onnx = models.find_in("mask", "face_mask_260.onnx")
+                    det = MaskDetector(onnx_path=onnx) if onnx is not None else None
+                else:
+                    path = models.find_rknn("face_mask_260.rknn") if b == accel.RK else \
+                        models.find_dxnn("face_mask_260.dxnn")
+                    det = MaskDetector(npu_path=path, core=self.cfg.processing.npu_core) if path else None
             except Exception as exc:  # noqa: BLE001
-                log.warning("Модель маски на %s не запустилась: %s — используется CPU", accel.NAMES[backend], exc)
-        if det is None:
-            onnx = models.find_in("mask", "face_mask_260.onnx")
-            if onnx is not None:
-                try:
-                    det = MaskDetector(onnx_path=onnx)
-                except Exception as exc:  # noqa: BLE001
-                    log.warning("Модель маски не загружена: %s", exc)
+                log.warning("Модель маски на %s не запустилась: %s", accel.NAMES[b], exc)
+                det = None
+            if det is not None:
+                break
+            log.info("Модель маски на %s недоступна — пробую следующий ускоритель", accel.NAMES[b])
         if det is not None:
             log.info("Модель маски: %s", det.method)
+        else:
+            log.warning("Модель маски не загружена — поле mask будет пустым")
         self._masks[backend] = det
         return det
 
