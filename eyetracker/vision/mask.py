@@ -38,13 +38,16 @@ def crop(frame_bgr: np.ndarray, box) -> np.ndarray:
 
 def decide(outs) -> bool:
     """outs — оценки классов пяти карт признаков (8 каналов = 4 якоря × [маска, без маски], до сигмоиды)
-    в любом порядке осей (NCHW на CPU и встроенном NPU, NHWC на DX-M1M): ось каналов — та, где 8
-    (размеры карт — 33, 17, 9, 5, 3)."""
+    в любом порядке осей (NCHW на CPU и DX-M1M, плоский вектор NCHW на встроенном NPU): ось каналов —
+    та, где 8 (размеры карт — 33, 17, 9, 5, 3)."""
     best = np.full(2, -np.inf, np.float32)
     for o in outs:
         a = np.asarray(o, np.float32)
-        a = np.moveaxis(a, list(a.shape).index(8), -1).reshape(-1, 2)
-        best = np.maximum(best, a.max(axis=0))
+        if a.ndim == 1:
+            a = a.reshape(8, -1).T                 # встроенный NPU: NCHW, развёрнутый в вектор
+        else:
+            a = np.moveaxis(a, list(a.shape).index(8), -1)
+        best = np.maximum(best, a.reshape(-1, 2).max(axis=0))
     mask, nomask = 1.0 / (1.0 + np.exp(-best))
     return float(mask - nomask) > MARGIN
 

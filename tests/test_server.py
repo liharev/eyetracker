@@ -124,3 +124,6 @@ def test_mask_detector_cpu():
     # решение не зависит от порядка осей (NCHW на CPU / NHWC на DX-M1M)
     outs = [np.random.randn(1, 8, s, s).astype(np.float32) for s in (33, 17, 9, 5, 3)]
     assert decide(outs) == decide([o.transpose(0, 2, 3, 1) for o in outs])
+    assert decide(outs) == decide([o.ravel() for o in outs])        # встроенный NPU: плоские векторы
+    outs[0][0, 0, 5, 5] = 20.0                                        # явная маска в одном якоре
+    assert decide(outs) and decide([o.ravel() for o in outs])

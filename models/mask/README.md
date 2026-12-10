@@ -17,10 +17,12 @@
 в **99,7 %** (396 из 397). Детектор лиц YuNet находит лицо в маске реже, чем открытое (на этом наборе —
 181 из 254 тесных вырезок), — лицо, которое не найдено, не даёт и события.
 
-| Файл | Где выполняется |
-|------|-----------------|
-| `models/mask/face_mask_260.onnx` | CPU (OpenCV DNN) — если NPU нет |
-| `models/rknn/face_mask_260.rknn` | встроенный NPU RK3588 (FP16) |
-| `models/dxnn/face_mask_260.dxnn` | DEEPX DX-M1M (INT8) |
+| Файл | Где выполняется | На плате ROCK 5T: маска / без маски | CPU на проверку |
+|------|-----------------|-------------------------------------|-----------------|
+| `models/mask/face_mask_260.onnx` | CPU (OpenCV DNN) — если NPU нет | 96,1 % / 99,7 % | 94 мс |
+| `models/rknn/face_mask_260.rknn` | встроенный NPU RK3588 (FP16) | 96,1 % / 99,7 % (совпадает с CPU в 100 %) | 4,1 мс |
+| `models/dxnn/face_mask_260.dxnn` | DEEPX DX-M1M (INT8 + Q-PRO) | 95,0 % / 99,5 % (совпадает с CPU в 99,5 %) | 3,4 мс |
+
+Проверка на плате: `python3 scripts/mask_check.py --mask ПАПКА --nomask ПАПКА`.
 
 SHA-256 `face_mask_260.onnx`: `2ff08e855a05b331cd514f51c69d23208d0e94fcc55c1e3f98215b7aea664066`
