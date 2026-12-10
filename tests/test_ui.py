@@ -106,3 +106,30 @@ def test_message_widget_and_colors(qapp):
     assert kde.scheme_color("negative").isValid() and kde.level_color(0) != kde.level_color(2)
     t0 = time.monotonic()
     assert kde.grid_unit() >= 16 and time.monotonic() - t0 < 1
+
+
+def test_control_modes(qapp):
+    """Режим «Параноидальный» подставляет строгие значения; свой режим сохраняется и удаляется."""
+    from eyetracker import modes
+    from eyetracker.ui import settings as st
+    app = _App()
+    dlg = st.SettingsDialog(app, page="status")
+    assert dlg._mode_key == "working" and dlg._mode_matches("working")
+    dlg.mode_combo.setCurrentIndex(dlg.mode_combo.findData("paranoid"))
+    dlg._mode_chosen()
+    assert dlg.t1.value() == 2.0 and dlg.abs_timeout.value() == 20.0 and dlg.closed_away.isChecked()
+    c = dlg._collect()
+    assert c.general.control_mode == "paranoid" and modes.matches(c, "paranoid")
+    # ручная правка — пометка «изменено»
+    dlg.t1.setValue(3.0)
+    assert not dlg._mode_matches("paranoid") and "вручную" in dlg.mode_hint.text()
+    # свой режим
+    st.QtWidgets.QInputDialog.getText = staticmethod(lambda *a, **k: ("Ночная смена", True))
+    dlg._mode_save()
+    c = dlg._collect()
+    assert c.general.control_mode == "user:Ночная смена" and c.modes["Ночная смена"]["gaze.t1_s"] == 3.0
+    st.kde.confirm = lambda *a, **k: True
+    dlg._mode_delete()
+    c = dlg._collect()
+    assert c.general.control_mode == "working" and not c.modes
+    dlg.done(0)

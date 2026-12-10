@@ -78,3 +78,12 @@ def test_rendering_both_languages():
         assert default_value(lang) == "Как в системе"
     finally:
         i18n.set_language("ru")
+
+
+def test_help_updated_for_this_release():
+    """Справка обновляется с каждым выпуском: «Что нового» начинается с текущей версии программы."""
+    from eyetracker import __version__
+    from eyetracker.help_content import RELEASES
+    assert RELEASES and RELEASES[0][0] == __version__, (RELEASES[0][0], __version__)
+    for version, ru, en in RELEASES:
+        assert ru.strip() and en.strip() and not CYR.search(en), version

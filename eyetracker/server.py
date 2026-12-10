@@ -69,6 +69,7 @@ EVENT_TYPES: Dict[Tuple[str, str], str] = {
     ("system", "accelerator_switch"): "ACCELERATOR_SWITCHED",
     ("system", "camera_error"): "CAMERA_ERROR",
     ("system", "camera_restored"): "CAMERA_RESTORED",
+    ("system", "server_queue_cleared"): "SERVER_QUEUE_CLEARED",
 }
 TEST_EVENT_TYPE = "TEST_EVENT"
 
@@ -108,6 +109,21 @@ def build_message(cfg, ev) -> dict:
             "mask": mask if isinstance(mask, bool) else "",
         },
     }
+
+
+def example_request(cfg) -> str:
+    """Пример запроса с текущими настройками: строка запроса, заголовки и тело JSON (для копирования)."""
+    from urllib.parse import urlsplit
+
+    ev = type("Ev", (), {"details": {"person": "unknown", "mask": False}, "category": "lock_stranger",
+                         "type": "screen_locked", "ts": time.time()})()
+    msg = build_message(cfg, ev)
+    u = urlsplit(cfg.url or "http://192.168.52.172:9996/bsai/core/analyzer/event")
+    return (f"POST {u.path or '/'}{'?' + u.query if u.query else ''} HTTP/1.1\n"
+            f"Host: {u.netloc}\n"
+            "Content-Type: application/json; charset=utf-8\n"
+            f"Analyzer-Id: {msg['analyzerId']}\n\n"
+            + json.dumps(msg, ensure_ascii=False, indent=4))
 
 
 def post(url: str, message: dict, timeout: float) -> None:
@@ -171,6 +187,14 @@ class ServerSender:
             tmp.replace(self.spool)
         except OSError as exc:
             log.warning("Очередь событий для сервера не сохранена: %s", exc)
+
+    def clear(self) -> int:
+        """Удалить все неотправленные события из очереди (и с диска). → сколько удалено."""
+        with self._lock:
+            n = len(self._queue)
+            self._queue = []
+            self._save()
+        return n
 
     @property
     def queued(self) -> int:

@@ -621,8 +621,12 @@ class Engine:
             self._set_stage(GazeStage.NORMAL)
             result = None
         else:
-            obs = Observation(now, faces, on_screen if target is not None and target.status == AUTHORIZED else None,
-                              screen_locked)
+            gaze_obs = on_screen if target is not None and target.status == AUTHORIZED else None
+            if self.calibration_mode and gaze_obs is not None:
+                # при калибровке человек нарочно смотрит на точки по краям и на другие мониторы и двигает
+                # головой — рамка и звук в это время не включаются
+                gaze_obs = True
+            obs = Observation(now, faces, gaze_obs, screen_locked)
             result = self.policy.update(obs)
             for pe in result.events:
                 details = pe.details

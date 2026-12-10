@@ -15,6 +15,7 @@ from typing import Dict, Optional
 
 from .. import APP_ID
 from .. import mailer as mailer_mod
+from .. import modes as modes_mod
 from .. import monitors as mon
 from .. import sound as sound_mod
 from ..config import EVENT_CATEGORIES, Config, MonitorConfig, category_title
@@ -36,7 +37,7 @@ PAGES = [
     ("lock", N_("Блокировка экрана"), "system-lock-screen"),
     ("gaze", N_("Контроль взгляда"), "view-visible"),
     ("monitors", N_("Мониторы"), "video-display"),
-    ("alerts", N_("Рамка и звук"), "preferences-desktop-sound"),
+    ("alerts", N_("Сигнализация"), "preferences-desktop-sound"),
     ("faces", N_("Авторизованные лица"), "system-users"),
     (None, N_("Оповещения"), ""),
     ("notify", N_("Уведомления"), "preferences-desktop-notification"),
@@ -51,6 +52,13 @@ PAGES = [
     ("account", N_("Учётная запись"), "user-identity"),
 ]
 PAGE_TITLES = {key: title for key, title, _ in PAGES if key}
+
+# параметры режима контроля → элементы окна, где они настраиваются
+MODE_WIDGETS = {"presence.leave_debounce_s": "leave_debounce", "presence.absence_timeout_s": "abs_timeout",
+                "authorized.timeout_s": "unauth_timeout", "stranger.confirm_s": "stranger_confirm",
+                "lock.relock_interval_s": "relock", "gaze.t1_s": "t1", "gaze.t2_s": "t2", "gaze.t3_s": "t3",
+                "gaze.t4_s": "t4", "gaze.return_debounce_s": "ret_debounce", "gaze.face_lost_is_away": "lost_away",
+                "gaze.eyes_closed_is_away": "closed_away", "gaze.zone_margin": "zone_margin"}
 
 
 class Page(QtWidgets.QWidget):
@@ -221,6 +229,15 @@ class SettingsDialog(QtWidgets.QDialog):
         f.addRow(tr("Взгляд:"), self.st_gaze)
         f.addRow(tr("Обработка:"), self.st_engine)
 
+        kde.add_section(f, tr("Режим контроля"))
+        self.mode_combo = QtWidgets.QComboBox()
+        self.mode_combo.setAccessibleName(tr("Режим контроля"))
+        self.mode_save_btn = kde.button(tr("Сохранить как режим…"), "document-save-as", self._mode_save)
+        self.mode_del_btn = kde.button(tr("Удалить режим…"), "edit-delete", self._mode_delete)
+        f.addRow(tr("Режим:"), kde.hbox(self.mode_combo, self.mode_save_btn, self.mode_del_btn))
+        self.mode_hint = kde.add_hint(f, "")
+        self.mode_combo.activated.connect(self._mode_chosen)
+
         kde.add_section(f, tr("Контроль"))
         self.pause_btn = kde.button(tr("Приостановить контроль"), "media-playback-pause")
         menu = QtWidgets.QMenu(self.pause_btn)
@@ -292,11 +309,11 @@ class SettingsDialog(QtWidgets.QDialog):
         self.t2 = dspin(0, 3600, 0.5, 1, tr(" с"))
         self.t3 = dspin(0, 3600, 0.5, 1, tr(" с"))
         self.t4 = dspin(1, 86400, 5, 0, tr(" с"))
-        # мигание — не раньше красной рамки, звук — не раньше мигания: ошибку нельзя ввести
+        # мигание — не раньше рамки, звук — не раньше мигания: ошибку нельзя ввести
         self.t1.valueChanged.connect(lambda v: self.t2.setMinimum(v))
         self.t2.valueChanged.connect(lambda v: self.t3.setMinimum(v))
         self.t4_label = QtWidgets.QLabel(tr("Отправить письмо через:"))
-        f.addRow(tr("Показать красную рамку через:"), self.t1)
+        f.addRow(tr("Показать рамку через:"), self.t1)
         f.addRow(tr("Мигать рамкой через:"), self.t2)
         f.addRow(tr("Включить звуковой сигнал через:"), self.t3)
         f.addRow(self.t4_label, self.t4)
@@ -312,7 +329,7 @@ class SettingsDialog(QtWidgets.QDialog):
         f.addRow(tr("Взгляд не на экране, если:"), self.lost_away)
         f.addRow("", self.closed_away)
         kde.add_hint(f, tr("Мониторы, на которых контролируется взгляд, и их калибровка — на странице "
-                           "«Мониторы»; рамка и звуковой сигнал — на странице «Рамка и звук»."))
+                           "«Мониторы»; рамка и звуковой сигнал — на странице «Сигнализация»."))
         self._gaze_widgets = [self.t1, self.t2, self.t3, self.ret_debounce, self.lost_away, self.closed_away]
         self.gaze_on.toggled.connect(self._gaze_toggled)
         return w
@@ -532,8 +549,11 @@ class SettingsDialog(QtWidgets.QDialog):
         w, f = _form_page()
         self.server_on = QtWidgets.QCheckBox(tr("Отправлять события на сервер"))
         f.addRow(self.server_on)
-        kde.add_hint(f, tr("Каждое событие уходит отдельным запросом HTTP POST в формате JSON. Какие события "
-                           "отправлять — столбец «На сервер» на странице «Уведомления»."), span=True)
+        f.addRow(kde.hbox(kde.explanation(tr("Каждое событие уходит отдельным запросом HTTP POST в формате JSON. "
+                                             "Какие события отправлять — столбец «На сервер» на странице "
+                                             "«Уведомления».")),
+                          kde.button(tr("Копировать пример запроса"), "edit-copy", self._copy_example),
+                          stretch=False))
         kde.add_section(f, tr("Сервер"))
         self.server_url = QtWidgets.QLineEdit()
         self.server_url.setPlaceholderText("http://192.168.52.172:9996/bsai/core/analyzer/event")
@@ -558,6 +578,8 @@ class SettingsDialog(QtWidgets.QDialog):
         kde.add_section(f, tr("Отправка"))
         self.server_state = kde.value_label("—")
         f.addRow(tr("Состояние:"), self.server_state)
+        self.server_clear_btn = kde.button(tr("Очистить очередь…"), "edit-clear-history", self._clear_server_queue)
+        f.addRow("", kde.hbox(self.server_clear_btn))
         self.server_on.toggled.connect(self._server_toggled)
         return w
 
@@ -616,6 +638,11 @@ class SettingsDialog(QtWidgets.QDialog):
                            ("dark", tr("Чёрные (для светлой темы)"))):
             self.tray_color.addItem(title, key)
         self.autostart = QtWidgets.QCheckBox(tr("Запускать при входе в систему"))
+        from .. import __version__
+        from ..qt import QT_API, QtCore as _QtCore
+        self.version_label = kde.value_label(tr("{version} (Qt {qt}, {api})", version=__version__,
+                                                qt=_QtCore.qVersion(), api=QT_API))
+        f.addRow(tr("Версия программы:"), self.version_label)
         f.addRow(tr("Язык:"), self.language)
         f.addRow(tr("Значок в системном лотке:"), self.tray_mode)
         kde.add_hint(f, tr("Требуется внимание: тревога, посторонний, пауза или ошибка. Окно программы всегда "
@@ -844,6 +871,12 @@ class SettingsDialog(QtWidgets.QDialog):
         self.sched_empty.setChecked(s.send_empty)
         self._sched_mode_changed()
         self.acc_label.setText(c.auth.username)
+        self._user_modes = {k: dict(v) for k, v in c.modes.items()}
+        self._mode_key = c.general.control_mode
+        self._reload_modes()
+        for attr in MODE_WIDGETS.values():
+            w = getattr(self, attr)
+            (w.toggled if isinstance(w, QtWidgets.QCheckBox) else w.valueChanged).connect(self._mode_refresh)
         self._reload_faces()
         self._gaze_toggled(g.enabled)
         self._update_t4()
@@ -937,6 +970,8 @@ class SettingsDialog(QtWidgets.QDialog):
             r = c.notify.routes[key]
             r.email, r.log, r.digest, r.server = (boxes[k].isChecked() for k in ("email", "log", "digest", "server"))
         c.notify.save_snapshots = self.save_snaps.isChecked()
+        c.general.control_mode = self._mode_key
+        c.modes = {k: dict(v) for k, v in self._user_modes.items()}
         c.server.enabled = self.server_on.isChecked()
         c.server.url = self.server_url.text().strip()
         c.server.analyzer_id = self.server_analyzer.text().strip()
@@ -1069,6 +1104,8 @@ class SettingsDialog(QtWidgets.QDialog):
             self.sched_next.setText(self.app.scheduler.next_run.strftime("%Y-%m-%d %H:%M"))
         elif cur == "server":
             self.server_state.setText(self._server_text())
+            srv = getattr(self.app, "server", None)
+            self.server_clear_btn.setEnabled(bool(srv and srv.queued))
 
     def _refresh_status(self, st) -> None:
         M = kde.MessageWidget
@@ -1092,6 +1129,8 @@ class SettingsDialog(QtWidgets.QDialog):
             kind, text = M.WARNING, tr("Сервер событий недоступен: {err}. Событий в очереди: {n}.",
                                        err=srv.last_error, n=srv.queued)
             fix = [(tr("Открыть настройки сервера"), "network-server", lambda: self.show_page("server"))]
+            if srv.queued:
+                fix.insert(0, (tr("Очистить очередь…"), "edit-clear-history", self._clear_server_queue))
         elif not self.app.db.persons():
             kind, text = M.WARNING, tr("Нет авторизованных лиц — работает только блокировка при отсутствии людей.")
             fix = [(tr("Добавить лицо…"), "list-add-user", self._face_add)]
@@ -1126,6 +1165,121 @@ class SettingsDialog(QtWidgets.QDialog):
         paused = st.state == "paused"
         self.pause_btn.setEnabled(st.state in ("running", "paused"))
         self.resume_btn.setEnabled(paused)
+
+    # ------------------------------------------------------------ режимы контроля
+    def _mode_values(self, key: str) -> dict:
+        if key.startswith("user:"):
+            return dict(self._user_modes.get(key[5:], {}))
+        return modes_mod.mode_values(self.cfg, key)
+
+    def _widget_mode_values(self) -> dict:
+        out = {}
+        for field, attr in MODE_WIDGETS.items():
+            w = getattr(self, attr)
+            out[field] = w.isChecked() if isinstance(w, QtWidgets.QCheckBox) else w.value()
+        return out
+
+    def _mode_matches(self, key: str) -> bool:
+        want, cur = self._mode_values(key), self._widget_mode_values()
+        if not want:
+            return False
+        for f, v in want.items():
+            if f in cur and (bool(cur[f]) != bool(v) if isinstance(v, bool) else abs(float(cur[f]) - float(v)) > 1e-6):
+                return False
+        return True
+
+    def _reload_modes(self) -> None:
+        self.mode_combo.blockSignals(True)
+        self.mode_combo.clear()
+        tmp = self.cfg.copy()
+        tmp.modes = self._user_modes
+        for key, title, builtin in modes_mod.all_modes(tmp):
+            self.mode_combo.addItem(tr(title) if builtin else title, key)
+        idx = self.mode_combo.findData(self._mode_key)
+        if idx < 0:
+            self._mode_key = modes_mod.DEFAULT
+            idx = self.mode_combo.findData(self._mode_key)
+        self.mode_combo.setCurrentIndex(idx)
+        self.mode_combo.blockSignals(False)
+        self._mode_refresh()
+
+    def _mode_refresh(self, *_) -> None:
+        key = self._mode_key
+        if key in modes_mod.BUILTIN:
+            text = tr(modes_mod.BUILTIN[key][1])
+        else:
+            text = tr("Свой режим.")
+        if not self._mode_matches(key):
+            text += " " + tr("Настройки изменены вручную и отличаются от режима — после «Применить» действуют "
+                             "изменённые значения.")
+        self.mode_hint.setText(text)
+        self.mode_del_btn.setEnabled(key.startswith("user:"))
+
+    def _mode_chosen(self, *_) -> None:
+        """Выбор режима: его значения — в элементы окна (вступят в силу после «Применить»)."""
+        self._mode_key = self.mode_combo.currentData()
+        values = self._mode_values(self._mode_key)
+        for field in sorted(values, key=lambda f: (f not in ("gaze.t1_s", "gaze.t2_s", "gaze.t3_s"), f)):
+            w = getattr(self, MODE_WIDGETS.get(field, ""), None)
+            if w is None:
+                continue
+            if isinstance(w, QtWidgets.QCheckBox):
+                w.setChecked(bool(values[field]))
+            else:
+                w.setValue(float(values[field]))
+        self._mode_refresh()
+
+    def _mode_save(self) -> None:
+        current = self.mode_combo.currentText() if self._mode_key.startswith("user:") else ""
+        name, ok = QtWidgets.QInputDialog.getText(self, tr("Сохранить как режим"), tr("Название режима:"),
+                                                  text=current)
+        name = name.strip() if ok else ""
+        if not name:
+            return
+        builtin_titles = {tr(t).lower() for t, _, _ in modes_mod.BUILTIN.values()}
+        if name.lower() in builtin_titles:
+            self._msg("status", kde.MessageWidget.ERROR,
+                      tr("Режим «{name}» встроенный — выберите другое название.", name=name))
+            return
+        self._user_modes[name] = self._widget_mode_values()
+        self._mode_key = "user:" + name
+        self._reload_modes()
+        self._msg("status", kde.MessageWidget.POSITIVE,
+                  tr("Режим «{name}» сохранён. Нажмите «Применить», чтобы он остался после закрытия окна.", name=name))
+
+    def _mode_delete(self) -> None:
+        if not self._mode_key.startswith("user:"):
+            return
+        name = self._mode_key[5:]
+        if not kde.confirm(self, tr("Удалить режим"), tr("Удалить режим «{name}»?", name=name), tr("Удалить"),
+                           "edit-delete", tr("Текущие значения настроек не изменятся.")):
+            return
+        self._user_modes.pop(name, None)
+        self._mode_key = modes_mod.DEFAULT
+        self._reload_modes()
+
+    # ------------------------------------------------------------ сервер событий
+    def _copy_example(self) -> None:
+        from ..server import example_request
+
+        QtWidgets.QApplication.clipboard().setText(example_request(self._collect().server))
+        self._msg("server", kde.MessageWidget.POSITIVE,
+                  tr("Пример запроса скопирован в буфер обмена (заголовки и тело JSON с текущими настройками)."))
+
+    def _clear_server_queue(self) -> None:
+        srv = getattr(self.app, "server", None)
+        n = srv.queued if srv else 0
+        if not n:
+            return
+        if not kde.confirm(self, tr("Очистить очередь"),
+                           tr("Удалить из очереди {n} неотправленных событий?", n=n), tr("Очистить"),
+                           "edit-clear-history",
+                           tr("Эти события не будут отправлены на сервер. В журнале программы они останутся.")):
+            return
+        n = srv.clear()
+        self.app.publish_system("server_queue_cleared",
+                                tr("Очередь событий для сервера очищена администратором: удалено {n}", n=n))
+        self._tick()
 
     def _pause(self, minutes: int) -> None:
         self.app.pause(minutes)

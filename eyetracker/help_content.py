@@ -25,6 +25,38 @@ class HelpItem:
 
 H = HelpItem
 
+# Что нового: (версия, ru, en) — от новой к старой. Первая запись обязана совпадать с номером версии
+# программы (проверяет tests/test_help.py): справка обновляется с каждым выпуском.
+RELEASES: List[Tuple[str, str, str]] = [
+    ("1.10.0",
+     "• Режимы контроля на странице «Состояние»: «Комфортный», «Рабочий» (по умолчанию) и «Параноидальный», а "
+     "также свои режимы — сохранить текущие значения и удалить свой режим.\n"
+     "• Во время калибровки мониторов рамка и звуковой сигнал не включаются.\n"
+     "• Сервер событий: очередь неотправленных событий можно очистить — на странице «Состояние» (в сообщении о "
+     "недоступном сервере) и на странице «Сервер событий»; кнопка «Копировать пример запроса».\n"
+     "• Страница «Рамка и звук» называется «Сигнализация»; в журнале событий взгляда больше не пишется "
+     "«красная рамка» (цвет рамки настраивается).\n"
+     "• Версия программы — на странице «Общие»; раздел «Что нового» в справке.",
+     "• Monitoring modes on the “Status” page: “Comfortable”, “Working” (default) and “Paranoid”, plus your "
+     "own modes — save the current values and delete your own mode.\n"
+     "• The border and sound signal do not turn on during monitor calibration.\n"
+     "• Event server: the queue of unsent events can be cleared — on the “Status” page (in the message about "
+     "the unavailable server) and on the “Event Server” page; a “Copy Example Request” button.\n"
+     "• The “Border & Sound” page is now called “Alerts”; gaze events in the log no longer say “red border” "
+     "(the border color is configurable).\n"
+     "• The program version is on the “General” page; a “What's New” section in the help."),
+    ("1.9.2",
+     "• Калибровка с движениями головы: движения засчитываются по своим отрезкам, отметки «Поворот ✓ Наклон ✓ "
+     "Кивок ✓», точка одного цвета со сжимающимся кольцом.",
+     "• Calibration with head movements: each movement is counted on its own segment, “Turn ✓ Tilt ✓ Nod ✓” "
+     "marks, a single-color dot with a shrinking ring."),
+    ("1.9.0",
+     "• Контроль взгляда при наклоне и повороте головы: калибровка начинается с движений головой по образцу на "
+     "экране, программа подбирает модель глаза для каждого ускорителя.",
+     "• Gaze monitoring with head tilts and turns: calibration starts with head movements following an example "
+     "on the screen; the program fits an eye model for each accelerator."),
+]
+
 # (название страницы окна — ключ tr, вступление ru, вступление en, пункты)
 SECTIONS: List[Tuple[str, str, str, List[HelpItem]]] = [
     ("Состояние",
@@ -43,6 +75,31 @@ SECTIONS: List[Tuple[str, str, str, List[HelpItem]]] = [
          H("Возобновить контроль",
            "Возобновляет контроль до окончания паузы.",
            "Resumes monitoring before the pause is over."),
+         H("Режим:",
+           "Режим контроля — насколько строго следить: времена срабатывания блокировок и рамки, допуск зоны "
+           "взгляда и что считать взглядом мимо экрана. «Комфортный» — мягкие пороги, «Рабочий» — настройки "
+           "по умолчанию, «Параноидальный» — строгие. Выбор режима подставляет его значения на страницы "
+           "«Блокировка экрана», «Контроль взгляда» и «Мониторы»; они вступают в силу после «Применить». Какие "
+           "правила включены, режим не меняет. Если после выбора режима изменить его параметры вручную, под "
+           "списком появится пометка, что настройки отличаются от режима.",
+           "The monitoring mode — how strictly to watch: lock and border times, the gaze zone tolerance and "
+           "what counts as looking away. “Comfortable” — lenient thresholds, “Working” — the default settings, "
+           "“Paranoid” — strict ones. Choosing a mode fills its values into the “Screen Locking”, “Gaze "
+           "Monitoring” and “Monitors” pages; they take effect after “Apply”. The mode does not change which "
+           "rules are enabled. If you change the mode's parameters by hand afterwards, a note below the list "
+           "says the settings differ from the mode.",
+           "general.control_mode", "mode_combo",
+           values={"comfort": "Комфортный", "working": "Рабочий", "paranoid": "Параноидальный"}),
+         H("Сохранить как режим…",
+           "Сохраняет текущие значения параметров режима (в том числе изменённые вручную) как свой режим с "
+           "выбранным названием. Свои режимы появляются в списке после встроенных.",
+           "Saves the current values of the mode parameters (including ones changed by hand) as your own mode "
+           "with the name you choose. Your modes appear in the list after the built-in ones."),
+         H("Удалить режим…",
+           "Удаляет выбранный свой режим (встроенные удалить нельзя). Текущие значения настроек не меняются, "
+           "выбранным становится «Рабочий».",
+           "Deletes the selected mode of your own (built-in ones cannot be deleted). The current setting values "
+           "do not change; “Working” becomes selected."),
          H("Завершить работу программы…",
            "Останавливает программу: экран больше не блокируется, взгляд не контролируется до следующего "
            "запуска (при входе в систему, если включён автозапуск). Завершение записывается в журнал.",
@@ -122,13 +179,15 @@ SECTIONS: List[Tuple[str, str, str, List[HelpItem]]] = [
            "Включает контроль взгляда авторизованного пользователя.",
            "Enables gaze control of the authorized user.",
            "gaze.enabled", "gaze_on"),
-         H("Показать красную рамку через:",
-           "Через сколько секунд после ухода взгляда по краям экрана появляется красная рамка.",
-           "How many seconds after the gaze leaves the screen a red frame appears around the screen edges.",
+         H("Показать рамку через:",
+           "Через сколько секунд после ухода взгляда по краям экрана появляется рамка (толщина и цвет — на "
+           "странице «Сигнализация»).",
+           "How many seconds after the gaze leaves the screen a border appears around the screen edges "
+           "(thickness and color are on the “Alerts” page).",
            "gaze.t1_s", "t1", unit=" с"),
          H("Мигать рамкой через:",
-           "Через сколько секунд рамка начинает мигать. Не может быть меньше времени красной рамки.",
-           "After how many seconds the frame starts blinking. Cannot be less than the red frame time.",
+           "Через сколько секунд рамка начинает мигать. Не может быть меньше времени появления рамки.",
+           "After how many seconds the border starts blinking. Cannot be less than the border time.",
            "gaze.t2_s", "t2", unit=" с"),
          H("Включить звуковой сигнал через:",
            "Через сколько секунд включается звуковой сигнал (рамка продолжает мигать). Не может быть меньше "
@@ -255,13 +314,13 @@ SECTIONS: List[Tuple[str, str, str, List[HelpItem]]] = [
            "Current gaze angles and the monitor it is directed at (or “past the monitors”) — handy for "
            "checking the calibration."),
      ]),
-    ("Рамка и звук",
+    ("Сигнализация",
      "Как программа предупреждает, что взгляд не на экране: рамка по краю всех мониторов и звуковой сигнал.",
      "How the program warns that the gaze is off the screen: a border around all monitors and a sound signal.",
      [
          H("Толщина:",
-           "Толщина красной рамки по краям экрана.",
-           "Thickness of the red frame around the screen edges.",
+           "Толщина рамки по краям экрана.",
+           "Thickness of the border around the screen edges.",
            "gaze.border_width", "border_w", unit=" px"),
          H("Цвет:",
            "Цвет рамки.",
@@ -478,6 +537,19 @@ SECTIONS: List[Tuple[str, str, str, List[HelpItem]]] = [
            "показывает, принял ли его сервер.",
            "Immediately sends a TEST_EVENT event with the current settings (even if not applied yet) and shows "
            "whether the server accepted it."),
+         H("Копировать пример запроса",
+           "Копирует в буфер обмена пример запроса с текущими настройками: строку запроса, заголовки (в том "
+           "числе Analyzer-Id) и тело JSON — например, чтобы передать формат разработчикам сервера.",
+           "Copies an example request with the current settings to the clipboard: the request line, headers "
+           "(including Analyzer-Id) and the JSON body — for example, to hand the format to the server "
+           "developers."),
+         H("Очистить очередь…",
+           "Удаляет события, которые ещё не удалось отправить (например, пока сервер был недоступен): они не "
+           "будут отправлены. В журнале программы эти события остаются; очистка записывается в журнал. Та же "
+           "кнопка есть в сообщении о недоступном сервере на странице «Состояние».",
+           "Deletes events that could not be sent yet (for example, while the server was unavailable): they "
+           "will not be sent. The events stay in the program log; clearing is recorded in the log. The same "
+           "button is in the message about the unavailable server on the “Status” page."),
      ]),
     ("Журнал событий",
      "События, записанные согласно странице «Уведомления».",
@@ -494,9 +566,14 @@ SECTIONS: List[Tuple[str, str, str, List[HelpItem]]] = [
            "Deletes all events and snapshots from the log (a service event is recorded)."),
      ]),
     ("Общие",
-     "Язык, значок в системном лотке, автозапуск и срок хранения журнала.",
-     "Language, the system tray icon, autostart and how long the log is kept.",
+     "Версия программы, язык, значок в системном лотке, автозапуск и срок хранения журнала.",
+     "Program version, language, the system tray icon, autostart and how long the log is kept.",
      [
+         H("Версия программы:",
+           "Номер установленной версии, версия Qt и привязка Qt (PyQt6 / PyQt5 / PySide6). Что изменилось в "
+           "этой версии — в разделе «Что нового» окна справки.",
+           "The installed version number, the Qt version and the Qt binding (PyQt6 / PyQt5 / PySide6). What "
+           "changed in this version is in the “What's New” section of the help window."),
          H("Язык:",
            "Язык окон, меню системного лотка, событий журнала, писем и отчётов. «Как в системе» — русский, "
            "если язык системы русский, иначе английский. Окно настроек перестраивается сразу после "

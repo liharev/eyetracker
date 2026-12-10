@@ -20,14 +20,14 @@ PENDING = "pending"
 
 class GazeStage(IntEnum):
     NORMAL = 0   # взгляд на экране / контроль не активен
-    RED = 1      # красная рамка
-    BLINK = 2    # красная мигающая рамка
+    RED = 1      # рамка (цвет задаётся в настройках)
+    BLINK = 2    # мигающая рамка
     SOUND = 3    # мигающая рамка + звуковой сигнал
 
 
 _STAGE_TEXT = {
     GazeStage.NORMAL: "норма",
-    GazeStage.RED: "красная рамка",
+    GazeStage.RED: "рамка",
     GazeStage.BLINK: "мигающая рамка",
     GazeStage.SOUND: "звуковой сигнал",
 }
@@ -273,7 +273,7 @@ class Policy:
                 st = GazeStage(s)
                 res.events.append(PolicyEvent(
                     "gaze", f"gaze_stage_{st.name.lower()}",
-                    tr("Взгляд не на экране {sec:.1f} с — {stage}", sec=away_s, stage=stage_text(st)),
+                    tr("Взгляд не на экране {sec:.1f} с", sec=away_s),
                     {"stage": int(st), "away_s": round(away_s, 1)}))
             self._stage = stage
         res.gaze_stage = self._stage

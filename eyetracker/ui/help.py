@@ -5,7 +5,7 @@ import html
 from typing import Dict, List, Optional
 
 from ..config import Config
-from ..help_content import SECTIONS, HelpItem
+from ..help_content import RELEASES, SECTIONS, HelpItem
 from ..i18n import app_name, language, tr
 from ..qt import Qt, QtGui, QtWidgets
 from . import kde
@@ -63,6 +63,16 @@ def item_tooltip(item: HelpItem) -> str:
     return f"<div style='max-width:450px'>{tip}</div>"
 
 
+def releases_html() -> str:
+    """Что нового: текущая версия и несколько предыдущих."""
+    out = [f"<h2>{html.escape(tr('Что нового'))}</h2>"]
+    for version, ru, en in RELEASES:
+        text = en if language() == "en" else ru
+        out.append(f"<h3>{html.escape(tr('Версия {version}', version=version))}</h3>")
+        out.append("<p>" + "<br>".join(html.escape(line) for line in text.split("\n")) + "</p>")
+    return "".join(out)
+
+
 def section_intro(sec) -> str:
     return sec[2] if language() == "en" else sec[1]
 
@@ -92,6 +102,9 @@ class HelpTab(QtWidgets.QWidget):
         lay.addWidget(split, 1)
 
         self._sections: Dict[str, QtWidgets.QTreeWidgetItem] = {}
+        news = QtWidgets.QTreeWidgetItem([tr("Что нового")])
+        news.setData(0, Qt.ItemDataRole.UserRole, ("news", None))
+        self.tree.addTopLevelItem(news)
         for sec in SECTIONS:
             top = QtWidgets.QTreeWidgetItem([tr(sec[0])])
             top.setData(0, Qt.ItemDataRole.UserRole, ("section", sec))
@@ -110,7 +123,9 @@ class HelpTab(QtWidgets.QWidget):
         intro = tr("Выберите раздел или параметр слева либо воспользуйтесь поиском. Подсказка по параметру "
                    "появляется и при наведении на него указателя, а клавиша F1 и кнопка «Справка» открывают "
                    "раздел о текущей странице.")
-        parts = [f"<h2>{html.escape(app_name())}</h2>",
+        from .. import __version__
+
+        parts = [f"<h2>{html.escape(app_name())} {html.escape(__version__)}</h2>",
                  f"<p>{html.escape(intro)}</p><ul>"]
         for sec in SECTIONS:
             parts.append(f"<li><b>{html.escape(tr(sec[0]))}</b> — {html.escape(section_intro(sec))}</li>")
@@ -122,6 +137,9 @@ class HelpTab(QtWidgets.QWidget):
             self._overview()
             return
         kind, data = cur.data(0, Qt.ItemDataRole.UserRole)
+        if kind == "news":
+            self.view.setHtml(releases_html())
+            return
         if kind == "item":
             self.view.setHtml(item_html(data, 2))
             return
@@ -134,6 +152,9 @@ class HelpTab(QtWidgets.QWidget):
         first = first_title = None
         for i in range(self.tree.topLevelItemCount()):
             top = self.tree.topLevelItem(i)
+            if top.data(0, Qt.ItemDataRole.UserRole)[0] == "news":
+                top.setHidden(bool(q))
+                continue
             sec_match = q in top.text(0).lower() if q else True
             any_child = False
             for j in range(top.childCount()):

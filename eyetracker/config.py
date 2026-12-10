@@ -41,6 +41,8 @@ class GeneralConfig:
     # значок в системном лотке: attention — только когда нужно внимание (тревога, пауза, ошибка),
     # always — всегда (руководство KDE: значок в лотке — только при необычном состоянии)
     tray_icon: str = "attention"
+    # режим контроля: comfort | working | paranoid | user:<имя> (см. eyetracker/modes.py)
+    control_mode: str = "working"
 
 
 @dataclass
@@ -235,6 +237,8 @@ class Config:
     schedule: ScheduleConfig = field(default_factory=ScheduleConfig)
     notify: NotifyConfig = field(default_factory=NotifyConfig)
     server: ServerConfig = field(default_factory=ServerConfig)
+    # пользовательские режимы контроля: {имя: {«раздел.поле»: значение}}
+    modes: Dict[str, Dict[str, Any]] = field(default_factory=dict)
     auth: AuthConfig = field(default_factory=AuthConfig)
 
     # ------------------------------------------------------------------
@@ -269,6 +273,12 @@ class Config:
             self.general.tray_icon_color = "auto"
         if self.general.tray_icon not in ("attention", "always"):
             self.general.tray_icon = "attention"
+        if not isinstance(self.modes, dict):
+            self.modes = {}
+        self.modes = {str(k): dict(v) for k, v in self.modes.items() if isinstance(v, dict) and str(k).strip()}
+        cm = self.general.control_mode
+        if cm not in ("comfort", "working", "paranoid") and not (cm.startswith("user:") and cm[5:] in self.modes):
+            self.general.control_mode = "working"
         if self.email.subject_prefix == "[EyeTracker]":
             self.email.subject_prefix = "[CAMAI]"   # переименование программы
         if g.zone_yaw_min > g.zone_yaw_max:

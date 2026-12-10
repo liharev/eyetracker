@@ -43,10 +43,8 @@ EN = {
         "Screen locked: no authorized face in front of the screen",
     "Экран заблокирован: обнаружено постороннее лицо": "Screen locked: an unknown face was detected",
     "норма": "normal",
-    "красная рамка": "red frame",
     "мигающая рамка": "blinking frame",
     "звуковой сигнал": "sound alert",
-    "Взгляд не на экране {sec:.1f} с — {stage}": "Gaze off the screen for {sec:.1f} s — {stage}",
     "Взгляд авторизованного пользователя не на экране дольше {sec:.0f} с":
         "The authorized user's gaze has been off the screen for more than {sec:.0f} s",
     "Взгляд вернулся на экран": "Gaze returned to the screen",
@@ -414,8 +412,6 @@ EN = {
         "Screen Locking",
     "Контроль взгляда":
         "Gaze Monitoring",
-    "Рамка и звук":
-        "Border & Sound",
     "Авторизованные лица":
         "Authorized Faces",
     "Почта":
@@ -588,8 +584,6 @@ EN = {
         "Lock the screen:",
     "Следить, чтобы авторизованный пользователь смотрел на экран":
         "Check that the authorized user is looking at the screen",
-    "Показать красную рамку через:":
-        "Show a red border after:",
     "Мигать рамкой через:":
         "Blink the border after:",
     "Включить звуковой сигнал через:":
@@ -750,8 +744,6 @@ EN = {
         "If the reason for locking persists after unlocking.",
     "Время отсчитывается с момента, когда взгляд ушёл с экрана. Когда взгляд возвращается, рамка и звук выключаются.":
         "Time is counted from the moment the gaze leaves the screen. When the gaze returns, the border and sound turn off.",
-    "Мониторы, на которых контролируется взгляд, и их калибровка — на странице «Мониторы»; рамка и звуковой сигнал — на странице «Рамка и звук».":
-        "The monitors where the gaze is monitored and their calibration are on the “Monitors” page; the border and sound signal are on the “Border & Sound” page.",
     "Отметьте мониторы, на которых контролируется взгляд. Взгляд на монитор без отметки считается взглядом мимо экрана.":
         "Check the monitors where the gaze is monitored. Looking at an unchecked monitor counts as looking away.",
     "Углы взгляда относительно направления на камеру. Камера над экраном, поэтому взгляд вниз — отрицательные углы. Зону задаёт калибровка: 5 точек на мониторе.":
@@ -994,4 +986,77 @@ EN = {
         "Tilt",
     "Кивок":
         "Nod",
+    # ------------------------------------------------------------ версия 1.10
+    "Сигнализация":
+        "Alerts",
+    "Режим:":
+        "Mode:",
+    "Комфортный":
+        "Comfortable",
+    "Рабочий":
+        "Working",
+    "Параноидальный":
+        "Paranoid",
+    "Сохранить как режим…":
+        "Save as Mode…",
+    "Удалить режим…":
+        "Delete Mode…",
+    "Показать рамку через:":
+        "Show the border after:",
+    "Копировать пример запроса":
+        "Copy Example Request",
+    "Очистить очередь…":
+        "Clear Queue…",
+    "Версия программы:":
+        "Program version:",
+    "Мягкие пороги: экран блокируется через 3 минуты отсутствия, рамка — через 15 с взгляда мимо экрана, отвернуться или закрыть глаза можно без предупреждений.":
+        "Lenient thresholds: the screen locks after 3 minutes of absence, the border appears after 15 s of looking away; you can turn away or close your eyes without warnings.",
+    "Настройки по умолчанию: блокировка через минуту отсутствия, рамка — через 5 с взгляда мимо экрана.":
+        "Default settings: locking after a minute of absence, the border after 5 s of looking away.",
+    "Строгие пороги: блокировка через 20 с отсутствия, посторонний — через 1 с, рамка — через 2 с взгляда мимо экрана; отвернуться или закрыть глаза — уже нарушение.":
+        "Strict thresholds: locking after 20 s of absence, a stranger after 1 s, the border after 2 s of looking away; turning away or closing your eyes already counts as a violation.",
+    "рамка":
+        "border",
+    "Взгляд не на экране {sec:.1f} с":
+        "The gaze is off the screen for {sec:.1f} s",
+    "Что нового":
+        "What's New",
+    "Версия {version}":
+        "Version {version}",
+    "Режим контроля":
+        "Monitoring Mode",
+    "Мониторы, на которых контролируется взгляд, и их калибровка — на странице «Мониторы»; рамка и звуковой сигнал — на странице «Сигнализация».":
+        "The monitors where the gaze is monitored and their calibration are on the “Monitors” page; the border and sound signal are on the “Alerts” page.",
+    "{version} (Qt {qt}, {api})":
+        "{version} (Qt {qt}, {api})",
+    "Свой режим.":
+        "Your own mode.",
+    "Сохранить как режим":
+        "Save as Mode",
+    "Название режима:":
+        "Mode name:",
+    "Режим «{name}» сохранён. Нажмите «Применить», чтобы он остался после закрытия окна.":
+        "The mode “{name}” was saved. Click “Apply” to keep it after closing the window.",
+    "Пример запроса скопирован в буфер обмена (заголовки и тело JSON с текущими настройками).":
+        "An example request was copied to the clipboard (headers and JSON body with the current settings).",
+    "Очередь событий для сервера очищена администратором: удалено {n}":
+        "The event server queue was cleared by the administrator: {n} deleted",
+    "Настройки изменены вручную и отличаются от режима — после «Применить» действуют изменённые значения.":
+        "The settings were changed by hand and differ from the mode — after “Apply” the changed values are used.",
+    "Режим «{name}» встроенный — выберите другое название.":
+        "“{name}” is a built-in mode — choose another name.",
+    "Удалить режим":
+        "Delete Mode",
+    "Удалить режим «{name}»?":
+        "Delete the mode “{name}”?",
+    "Текущие значения настроек не изменятся.":
+        "The current setting values will not change.",
+    "Очистить очередь":
+        "Clear Queue",
+    "Удалить из очереди {n} неотправленных событий?":
+        "Delete {n} unsent events from the queue?",
+    "Очистить":
+        "Clear",
+    "Эти события не будут отправлены на сервер. В журнале программы они останутся.":
+        "These events will not be sent to the server. They stay in the program log.",
 }

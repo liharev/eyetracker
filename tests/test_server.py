@@ -171,3 +171,31 @@ def test_mask_detector_falls_back(monkeypatch):
     assert det.method == "cpu"
     assert [Path(t).suffix for t in tried] == [".dxnn", ".rknn", ".onnx"]
     assert eng._mask_detector() is det          # загружена один раз
+
+
+def test_queue_clear_and_example(tmp_path):
+    cfg = Config()
+    cfg.server.enabled, cfg.server.url, cfg.server.analyzer_id = True, "http://127.0.0.1:9/bsai/core/analyzer/event", "dev-1"
+    s = server.ServerSender(cfg.server, tmp_path / "q.jsonl")
+    s.submit(Event("presence", "person_left", "x"))
+    s.submit(Event("presence", "person_left", "x"))
+    assert s.clear() == 2 and s.queued == 0
+    assert server.ServerSender(cfg.server, tmp_path / "q.jsonl").queued == 0     # и на диске
+    text = server.example_request(cfg.server)
+    assert text.startswith("POST /bsai/core/analyzer/event HTTP/1.1") and "Analyzer-Id: dev-1" in text
+    body = json.loads(text.split("\n\n", 1)[1])
+    assert body["analyzerId"] == "dev-1" and set(body["payload"]) == {"person_id", "temp", "mask"}
+
+
+def test_no_gaze_alarm_during_calibration():
+    """При калибровке мониторов взгляд «мимо экрана» не включает рамку (политика получает «на экране»)."""
+    src = (ROOT / "eyetracker" / "engine.py").read_text(encoding="utf-8")
+    assert "if self.calibration_mode and gaze_obs is not None:" in src
+    from eyetracker.policy import GazeStage, Observation, Policy, FaceInfo, AUTHORIZED
+    cfg = Config()
+    cfg.gaze.enabled = True
+    pol = Policy(cfg, 0.0)
+    face = [FaceInfo(1, AUTHORIZED, "p", "A", 0.9, 100)]
+    for i in range(40):                       # 20 с «на экране» (как при калибровке) — рамки нет
+        res = pol.update(Observation(i * 0.5, face, True, False))
+    assert res.gaze_stage == GazeStage.NORMAL
