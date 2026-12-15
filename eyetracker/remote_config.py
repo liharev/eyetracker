@@ -136,6 +136,8 @@ def fetch(server, base: str, version: int) -> Optional[dict]:
         data = inner
     elif "configVersion" not in data and isinstance(data.get("data"), dict):
         data = data["data"]          # обёртка {"data": {...}}
+    if not set(data) - {"configVersion", "hashesVersion", "config"}:
+        return None                  # {"hashesVersion": 0, "configVersion": 0} / "config": null — настроек нет
     return data
 
 

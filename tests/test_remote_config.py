@@ -286,6 +286,10 @@ def test_bsai_config_wrapper(bsai):
     bsai.response = (200, {"hashesVersion": 0, "configVersion": 0, "config": {}})
     res = rc.sync(c, True)
     assert res.ok and res.unchanged and res.data is None
+    for empty in ({"hashesVersion": 0, "configVersion": 0}, {"hashesVersion": 0, "configVersion": 0, "config": None}):
+        bsai.response = (200, empty)
+        res = rc.sync(c, True)
+        assert res.ok and res.unchanged and res.data is None, empty
     bsai.response = (200, {"hashesVersion": 0, "configVersion": 9, "config": {"gaze": {"t1_s": 4}}})
     res = rc.sync(c, True)
     assert res.data == {"configVersion": 9, "gaze": {"t1_s": 4}}
