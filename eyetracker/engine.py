@@ -519,21 +519,46 @@ class Engine:
                     log.info("Контроль возобновлён")
                 else:
                     log.info("Контроль приостановлен")
+            if paused and not self.calibration_mode:
+                # Пауза контроля: нейросети не запускаются вовсе (CPU и NPU свободны), а в статусе
+                # не остаются последние данные «до паузы» — кто перед экраном, взгляд, скорость.
+                # Окно просмотра камеры показывает кадр без разметки лиц.
+                self.tracker.clear()
+                self._target_on_screen = None
+                self._set_stage(GazeStage.NORMAL)
+                with self._data_lock:
+                    self._last_frame = frame
+                    self._preview = frame if self.preview_enabled else None
+                if now - fps_t >= 2.0:
+                    grabs = getattr(self.camera, "grabs", 0)
+                    self.status.camera_fps = (grabs - self._last_grabs) / (now - fps_t)
+                    self._last_grabs = grabs
+                    fps_t, fps_n = now, 0
+                self._set_status(**self._paused_status())
+                self._stop.wait(0.2 if self.preview_enabled else 1.0)
+                continue
             t_proc = time.perf_counter()
             self._process_frame(frame, now, paused)
             self._update_offload(now)
             dt_ms = (time.perf_counter() - t_proc) * 1000
-            self.status.proc_ms = dt_ms if self.status.proc_ms == 0 else 0.8 * self.status.proc_ms + 0.2 * dt_ms
+            if not paused:
+                self.status.proc_ms = dt_ms if self.status.proc_ms == 0 else 0.8 * self.status.proc_ms + 0.2 * dt_ms
 
             fps_n += 1
             if now - fps_t >= 2.0:
-                self.status.fps = fps_n / (now - fps_t)
+                self.status.fps = 0.0 if paused else fps_n / (now - fps_t)
                 grabs = getattr(self.camera, "grabs", 0)
                 self.status.camera_fps = (grabs - self._last_grabs) / (now - fps_t)
                 self._last_grabs = grabs
                 fps_t, fps_n = now, 0
             period = 1.0 / self._target_fps(paused)
             self._stop.wait(max(0.0, period - (time.monotonic() - loop_start)))
+
+    def _paused_status(self) -> dict:
+        """Поля статуса на время паузы: сведения о людях, взгляде и скорости обработки скрыты."""
+        return dict(state="paused", faces=0, authorized=(), unknown=0, gaze_stage=0, away_s=0.0,
+                    gaze=None, on_screen=None, gaze_monitor="", fps=0.0, proc_ms=0.0,
+                    paused_until=self.pause_remaining())
 
     def _target_fps(self, paused: bool) -> float:
         """Адаптивная частота анализа: полная — только когда это действительно нужно."""
@@ -582,7 +607,7 @@ class Engine:
         target: Optional[Track] = max(authorized_tracks, key=lambda x: x.area) if authorized_tracks else None
         if target is None and self.calibration_mode and tracks:
             target = max(tracks, key=lambda x: x.area)
-        need_gaze = (cfg.gaze.enabled or self.calibration_mode or self.preview_enabled) and not paused
+        need_gaze = (cfg.gaze.enabled or self.calibration_mode or self.preview_enabled) and (not paused or self.calibration_mode)
         on_screen: Optional[bool] = None
         zones = self._zones or [mon.MonitorZone("", "", gaze_zone(cfg), True, cfg.gaze.calibrated)]
         zones = [z.for_backend(self.active_backend) for z in zones]
@@ -655,6 +680,10 @@ class Engine:
             gaze=(sample.yaw, sample.pitch) if sample is not None else None,
             on_screen=on_screen, screen_locked=screen_locked, paused_until=self.pause_remaining(),
             db_size=len(self.db))
+        if paused:
+            # окно просмотра камеры или калибровка во время паузы: кадры анализируются для них,
+            # но в Состоянии и трее сведения о людях и взгляде по-прежнему не показываются
+            self._set_status(**self._paused_status())
 
     def _detect(self, frame: np.ndarray, now: float) -> np.ndarray:
         """Полный просмотр кадра — периодически и когда лиц нет; в остальное время —

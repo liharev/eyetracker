@@ -469,9 +469,10 @@ class TrayApp(QtCore.QObject):
             return tr("Камера: {msg}", msg=st.message)
         if st.state == "starting":
             return tr("Запуск…")
-        parts = []
         if st.state == "paused":
-            parts.append(tr("Пауза ({n} мин)", n=int(st.paused_until // 60) + 1))
+            # во время паузы кто перед экраном и куда смотрит не анализируется — и не показывается
+            return tr("Пауза ({n} мин)", n=int(st.paused_until // 60) + 1) + "; " + tr("контроль не ведётся")
+        parts = []
         if st.faces == 0:
             parts.append(tr("перед экраном никого нет"))
         else:

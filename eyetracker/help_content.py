@@ -28,6 +28,15 @@ H = HelpItem
 # Что нового: (версия, ru, en) — от новой к старой. Первая запись обязана совпадать с номером версии
 # программы (проверяет tests/test_help.py): справка обновляется с каждым выпуском.
 RELEASES: List[Tuple[str, str, str]] = [
+    ("1.10.1",
+     "• Во время паузы контроля в Настройках и в трее больше не показываются последние данные «до паузы»: кто "
+     "перед экраном, куда направлен взгляд и скорость обработки. Вместо них — «не анализируется (пауза)».\n"
+     "• На время паузы нейросети не запускаются вовсе — процессор и NPU свободны для других программ; окно "
+     "просмотра камеры показывает кадр без разметки лиц.",
+     "• While monitoring is paused, Settings and the tray no longer show the last data from before the pause "
+     "(who is in front of the screen, where the gaze is, processing speed); they show “not analysed (paused)”.\n"
+     "• Neural networks do not run at all while paused, leaving the CPU and NPU to other programs; the camera "
+     "preview shows the frame without face markup."),
     ("1.10.0",
      "• Режимы контроля на странице «Состояние»: «Комфортный», «Рабочий» (по умолчанию) и «Параноидальный», а "
      "также свои режимы — сохранить текущие значения и удалить свой режим.\n"

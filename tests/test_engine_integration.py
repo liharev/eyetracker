@@ -82,6 +82,18 @@ def test_engine_end_to_end(tmp_path):
         assert wait(lambda: eng.status.authorized == ("Лена",)), eng.status
         assert wait(lambda: eng.roi_scans > 5)        # между полными просмотрами — поиск в окрестности
         assert eng.full_scans < eng.roi_scans
+
+        # пауза: нейросети не работают, в статусе нет данных «до паузы» (кто перед экраном, взгляд, скорость)
+        eng.pause(60)
+        assert wait(lambda: eng.status.state == "paused"), eng.status
+        st = eng.status
+        assert st.faces == 0 and st.authorized == () and st.on_screen is None and st.gaze is None
+        assert st.fps == 0 and st.proc_ms == 0
+        scans = eng.full_scans + eng.roi_scans
+        time.sleep(0.5)
+        assert eng.full_scans + eng.roi_scans == scans
+        eng.resume()
+        assert wait(lambda: eng.status.authorized == ("Лена",)), eng.status
         assert wait(lambda: 3 in stages), (stages, eng.status)   # T3 → звук
         assert locker.calls == 0
 

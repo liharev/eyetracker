@@ -1077,9 +1077,12 @@ class SettingsDialog(QtWidgets.QDialog):
             self._refresh_status(st)
         elif cur == "camera":
             self.preview.show_frame(eng.get_preview())
-            self.preview_info.setText(tr("Анализ {fps:.1f} кадр/с · нейросети: {acc} · лиц: {faces} · "
-                                         "оценка взгляда: {gaze}", fps=st.fps, acc=st.accelerator or "—",
-                                         faces=st.faces, gaze=st.gaze_method or "—"))
+            if st.state == "paused":
+                self.preview_info.setText(tr("Контроль на паузе — кадры не анализируются"))
+            else:
+                self.preview_info.setText(tr("Анализ {fps:.1f} кадр/с · нейросети: {acc} · лиц: {faces} · "
+                                             "оценка взгляда: {gaze}", fps=st.fps, acc=st.accelerator or "—",
+                                             faces=st.faces, gaze=st.gaze_method or "—"))
         elif cur == "monitors":
             lg = eng.latest_gaze()
             if lg is not None:
@@ -1143,7 +1146,11 @@ class SettingsDialog(QtWidgets.QDialog):
         msg = self.state_msg
         if msg.isHidden() or msg.kind != kind or msg.text() != text:
             msg.show_message(kind, text, fix)
-        if st.faces == 0:
+        paused = st.state == "paused"
+        if paused:
+            # во время паузы людей и взгляд не анализируем — последние данные «до паузы» вводили бы в заблуждение
+            people = tr("не анализируется (пауза)")
+        elif st.faces == 0:
             people = tr("никого нет")
         else:
             people = tr("лиц: {n}", n=st.faces)
@@ -1154,6 +1161,8 @@ class SettingsDialog(QtWidgets.QDialog):
         self.st_people.setText(people)
         if not self.cfg.gaze.enabled:
             gaze = tr("не контролируется")
+        elif paused:
+            gaze = tr("не анализируется (пауза)")
         elif st.gaze_suspended:
             gaze = tr("нужна калибровка мониторов")
         elif not st.authorized:
@@ -1161,8 +1170,10 @@ class SettingsDialog(QtWidgets.QDialog):
         else:
             gaze = tr("на экране") if st.on_screen else tr("не на экране")
         self.st_gaze.setText(gaze)
-        self.st_engine.setText(tr("{fps:.1f} кадр/с; нейросети: {acc}", fps=st.fps, acc=st.accelerator or "—"))
-        paused = st.state == "paused"
+        if paused:
+            self.st_engine.setText(tr("остановлена на время паузы"))
+        else:
+            self.st_engine.setText(tr("{fps:.1f} кадр/с; нейросети: {acc}", fps=st.fps, acc=st.accelerator or "—"))
         self.pause_btn.setEnabled(st.state in ("running", "paused"))
         self.resume_btn.setEnabled(paused)
 

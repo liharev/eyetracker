@@ -92,6 +92,13 @@ def test_settings_window(qapp, lang):
         assert dlg.t2.minimum() == 20 and dlg.t2.value() >= 20
         dlg._pause(15)
         assert app.paused == [15]
+        # во время паузы не показываются кто перед экраном, взгляд и скорость обработки
+        app.engine.status = EngineStatus(state="paused", paused_until=600, faces=0)
+        dlg.show_page("status")
+        dlg._tick()
+        assert dlg.st_people.text() == i18n.tr("не анализируется (пауза)")
+        assert dlg.st_gaze.text() in (i18n.tr("не анализируется (пауза)"), i18n.tr("не контролируется"))
+        assert dlg.st_engine.text() == i18n.tr("остановлена на время паузы")
         dlg.done(0)
     finally:
         i18n.set_language("ru")
@@ -133,3 +140,12 @@ def test_control_modes(qapp):
     c = dlg._collect()
     assert c.general.control_mode == "working" and not c.modes
     dlg.done(0)
+
+
+def test_tray_text_hides_stale_data_while_paused():
+    from eyetracker.app import TrayApp
+    fake = type("A", (), {"cfg": Config(), "engine": None})()
+    st = EngineStatus(state="paused", paused_until=90, faces=2, authorized=("A",), on_screen=True)
+    text = TrayApp.status_text(fake, st)
+    assert text.startswith(i18n.tr("Пауза ({n} мин)", n=2)) and "A" not in text.replace("Пауза", "")
+    assert i18n.tr("взгляд: {state}", state=i18n.tr("на экране")) not in text

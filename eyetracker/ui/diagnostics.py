@@ -360,14 +360,20 @@ class DiagnosticsTab(QtWidgets.QWidget):
         if st.state == "camera_error":
             self.cam_state.setText(tr("не работает: {msg}", msg=st.message))
             levels.append(2)
+        elif st.state == "paused":
+            self.cam_state.setText(tr("работает: {fps:.1f} кадр/с с камеры, анализ на паузе", fps=st.camera_fps))
         else:
             self.cam_state.setText(tr("работает: {fps:.1f} кадр/с с камеры, анализ {afps:.1f} кадр/с",
                                       fps=st.camera_fps, afps=st.fps))
-        lvl = level("proc_ms", st.proc_ms)
-        levels.append(lvl)
-        self.proc_gauge.set(st.proc_ms, 200, tr("{ms:.1f} мс", ms=st.proc_ms), lvl)
-        self.proc_info.setText(tr("Нейросети: {acc}; оценка взгляда: {gaze}; лиц в кадре: {faces}",
-                                  acc=st.accelerator or "—", gaze=st.gaze_method or "—", faces=st.faces))
+        if st.state == "paused":
+            self.proc_gauge.set(0.0, 200, tr("пауза"), 0)
+            self.proc_info.setText(tr("Контроль на паузе — кадры не анализируются"))
+        else:
+            lvl = level("proc_ms", st.proc_ms)
+            levels.append(lvl)
+            self.proc_gauge.set(st.proc_ms, 200, tr("{ms:.1f} мс", ms=st.proc_ms), lvl)
+            self.proc_info.setText(tr("Нейросети: {acc}; оценка взгляда: {gaze}; лиц в кадре: {faces}",
+                                      acc=st.accelerator or "—", gaze=st.gaze_method or "—", faces=st.faces))
 
         if s.disk_total_gb:
             free_pct = 100 * s.disk_free_gb / s.disk_total_gb
