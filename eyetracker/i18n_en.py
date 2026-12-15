@@ -1099,4 +1099,10 @@ EN = {
     "ответ сервера — не JSON": "the server response is not JSON",
     "ответ сервера — не объект JSON": "the server response is not a JSON object",
     "регистрация на {base} не выполнена: {err}": "registration on {base} failed: {err}",
+    "Подключиться к серверу": "Connect to Server",
+    "Сервер не принял регистрацию ({url}): {err}. Проверьте адрес и что сервер доступен с этого компьютера.":
+        "The server did not accept the registration ({url}): {err}. Check the address and that the server is "
+        "reachable from this computer.",
+    "Регистрация на сервере выполнена: {url}, Analyzer-Id: {aid}, Analyzer-IP: {ip}":
+        "Registered on the server: {url}, Analyzer-Id: {aid}, Analyzer-IP: {ip}",
 }

@@ -35,6 +35,7 @@ RELEASES: List[Tuple[str, str, str]] = [
      "красное предупреждение, что настройки идут без шифрования.\n"
      "• Регистрация на сервере (…/analyzer/connect) при запуске — и тогда, когда включена только отправка "
      "событий.\n"
+     "• Кнопка «Подключиться к серверу» на странице «Сервер событий» — регистрация на сервере вручную.\n"
      "• Новые события CONFIG_APPLIED и CONFIG_REJECTED.\n"
      "• Во время паузы контроля в Настройках и трее не показываются устаревшие данные о людях, взгляде и "
      "скорости обработки; нейросети на паузе не работают.",
@@ -43,6 +44,7 @@ RELEASES: List[Tuple[str, str, str]] = [
      "administrator name and password, the face database and monitor calibration; the response is checked as a "
      "whole. With an http:// address a red warning says the settings travel unencrypted.\n"
      "• Registration on the server (…/analyzer/connect) at startup — also when only sending events is on.\n"
+     "• “Connect to Server” button on the “Event Server” page — manual registration on the server.\n"
      "• New CONFIG_APPLIED and CONFIG_REJECTED events.\n"
      "• While monitoring is paused, Settings and the tray no longer show stale data about people, gaze and "
      "processing speed; neural networks do not run while paused."),
@@ -561,6 +563,15 @@ SECTIONS: List[Tuple[str, str, str, List[HelpItem]]] = [
            "Поле cameraId — камера, на которой зарегистрировано событие.",
            "The cameraId field — the camera on which the event was registered.",
            "server.camera_id", "server_camera"),
+         H("Подключиться к серверу",
+           "Регистрирует программу на сервере событий вручную: POST …/bsai/core/analyzer/connect с заголовками "
+           "Analyzer-Id и Analyzer-IP (адрес этого компьютера в сети сервера) и телом {\"Analyzer-Id\": …}. "
+           "Используются значения в окне, даже если они ещё не применены. Автоматически регистрация выполняется при "
+           "запуске программы и при смене адреса.",
+           "Registers the program on the event server manually: POST …/bsai/core/analyzer/connect with the "
+           "Analyzer-Id and Analyzer-IP headers (this computer's address on the server's network) and the body "
+           "{\"Analyzer-Id\": …}. The values in the window are used, even if not applied yet. Registration is "
+           "done automatically at program startup and when the address changes."),
          H("Отправить тестовое событие",
            "Сразу отправляет событие TEST_EVENT с текущими настройками (даже если они ещё не применены) и "
            "показывает, принял ли его сервер.",

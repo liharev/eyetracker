@@ -245,3 +245,29 @@ def test_event_header_exact_case(bsai):
     post(bsai.base + "/bsai/core/analyzer/event", {"analyzerId": "ceovibecoder", "eventType": "X"}, 2.0)
     method, path, headers, body = bsai.requests[-1]
     assert headers.get("Analyzer-Id") == "ceovibecoder" and body["eventType"] == "X"
+
+
+def test_connect_button(bsai):
+    """«Подключиться к серверу» на странице «Сервер событий» — регистрация с текущими значениями окна."""
+    import os
+    import time
+    os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
+    from eyetracker.qt import QtWidgets
+    from eyetracker.ui import kde
+    from eyetracker.ui.settings import SettingsDialog
+    from test_ui import _App
+    qapp = QtWidgets.QApplication.instance() or QtWidgets.QApplication(["test"])
+    dlg = SettingsDialog(_App(), page="server")
+    dlg._connect_server()                      # адреса нет
+    assert dlg.pages["server"].message.kind == kde.MessageWidget.ERROR
+    dlg.server_url.setText(bsai.base + "/bsai/core/analyzer/event")
+    dlg.server_analyzer.setText("ceovibecoder")
+    dlg._connect_server()
+    t0 = time.time()
+    while dlg.pages["server"].message.kind != kde.MessageWidget.POSITIVE and time.time() - t0 < 5:
+        qapp.processEvents()
+        time.sleep(0.02)
+    assert "Analyzer-IP: 127.0.0.1" in dlg.pages["server"].message.text()
+    method, path, headers, body = bsai.requests[-1]
+    assert path == "/bsai/core/analyzer/connect" and headers["Analyzer-Id"] == "ceovibecoder"
+    dlg.done(0)

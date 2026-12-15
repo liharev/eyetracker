@@ -549,11 +549,8 @@ class SettingsDialog(QtWidgets.QDialog):
         w, f = _form_page()
         self.server_on = QtWidgets.QCheckBox(tr("Отправлять события на сервер"))
         f.addRow(self.server_on)
-        f.addRow(kde.hbox(kde.explanation(tr("Каждое событие уходит отдельным запросом HTTP POST в формате JSON. "
-                                             "Какие события отправлять — столбец «На сервер» на странице "
-                                             "«Уведомления».")),
-                          kde.button(tr("Копировать пример запроса"), "edit-copy", self._copy_example),
-                          stretch=False))
+        kde.add_hint(f, tr("Каждое событие уходит отдельным запросом HTTP POST в формате JSON. Какие события "
+                           "отправлять — столбец «На сервер» на странице «Уведомления»."), span=True)
         kde.add_section(f, tr("Сервер"))
         self.server_url = QtWidgets.QLineEdit()
         self.server_url.setPlaceholderText("http://192.168.52.172:9996/bsai/core/analyzer/event")
@@ -568,6 +565,8 @@ class SettingsDialog(QtWidgets.QDialog):
         f.addRow(tr("Идентификатор камеры:"), self.server_camera)
         kde.add_hint(f, tr("Поле cameraId."))
         types = "\n".join(sorted(set(EVENT_TYPES.values())) + [TEST_EVENT_TYPE])
+        f.addRow("", kde.hbox(kde.button(tr("Подключиться к серверу"), "network-connect", self._connect_server),
+                              kde.button(tr("Копировать пример запроса"), "edit-copy", self._copy_example)))
         f.addRow("", kde.hbox(kde.button(tr("Отправить тестовое событие"), "document-send", self._test_server),
                               kde.ContextualHelpButton(
                                   tr("Типы событий (eventType):") + "\n" + types + "\n\n"
@@ -1709,6 +1708,35 @@ class SettingsDialog(QtWidgets.QDialog):
             return ok, (tr("Сервер принял тестовое событие: {msg}", msg=text) if ok
                         else tr("Сервер не принял тестовое событие: {err}. Проверьте адрес и что сервер "
                                 "доступен с этого компьютера.", err=text))
+        self._run_async("server", fn)
+
+    def _connect_server(self) -> None:
+        """«Подключиться к серверу»: регистрация (POST …/analyzer/connect) с текущими значениями окна
+        (даже если они ещё не применены)."""
+        from .. import remote_config
+        from ..server import describe_error, valid_analyzer_id
+
+        srv = self._collect_server()
+        if not valid_analyzer_id(srv.analyzer_id):
+            self._msg("server", kde.MessageWidget.ERROR,
+                      tr("Идентификатор устройства — только латинские буквы, цифры и знаки . _ : @ - "
+                         "(он передаётся в заголовке запроса Analyzer-Id)."))
+            return
+        base = remote_config.base_of(srv.url)
+        if not base:
+            self._msg("server", kde.MessageWidget.ERROR,
+                      tr("Укажите адрес сервера, например http://192.168.52.172:9996/bsai/core/analyzer/event."))
+            return
+
+        def fn():
+            url = base + (srv.connect_path or remote_config.CONNECT_PATH)
+            try:
+                remote_config.register(srv, base)
+            except Exception as exc:  # noqa: BLE001
+                return False, tr("Сервер не принял регистрацию ({url}): {err}. Проверьте адрес и что сервер доступен "
+                                 "с этого компьютера.", url=url, err=describe_error(exc))
+            return True, tr("Регистрация на сервере выполнена: {url}, Analyzer-Id: {aid}, Analyzer-IP: {ip}",
+                            url=url, aid=remote_config._analyzer_id(srv), ip=remote_config.local_ip(url) or "—")
         self._run_async("server", fn)
 
     def _test_lock(self) -> None:
