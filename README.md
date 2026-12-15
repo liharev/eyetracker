@@ -236,9 +236,65 @@ git clone <репозиторий> eyetracker && cd eyetracker
 `GAZE_AWAY_BORDER`, `GAZE_AWAY_BLINK`, `GAZE_AWAY_SOUND`, `GAZE_AWAY_LONG`, `GAZE_RETURNED`, `GAZE_ALERT_RESET`;
 служебные: `APP_STARTED`, `APP_STOPPED`, `MONITORING_PAUSED`, `MONITORING_RESUMED`, `ADMIN_LOGIN`,
 `ADMIN_LOGIN_FAILED`, `ADMIN_CREDENTIALS_SET`, `PASSWORD_CHANGED`, `SETTINGS_CHANGED`, `FACE_ADDED`, `FACE_REMOVED`,
-`LOG_CLEARED`, `GAZE_CALIBRATED`, `MONITORS_CHANGED`, `ACCELERATOR_SWITCHED`, `CAMERA_ERROR`, `CAMERA_RESTORED`;
+`LOG_CLEARED`, `GAZE_CALIBRATED`, `MONITORS_CHANGED`, `ACCELERATOR_SWITCHED`, `CAMERA_ERROR`, `CAMERA_RESTORED`,
+`SERVER_QUEUE_CLEARED`, `CONFIG_APPLIED`, `CONFIG_REJECTED`;
 кнопка проверки отправляет `TEST_EVENT`. Пока сервер недоступен, события копятся в очереди на диске
 (до 5000) и уходят по порядку, когда связь восстановится.
+
+### Настройки с сервера (версия 1.11)
+
+Если на странице «Сервер событий» включено «Получать настройки с сервера», программа сама обращается к серверу
+— при запуске и по кнопке «Получить настройки сейчас» (адрес по умолчанию — как у сервера событий):
+
+```
+POST http://192.168.52.172:9996/bsai/core/analyzer/connect     Analyzer-Id: <id>   Analyzer-IP: <ip>
+     {"Analyzer-Id": "<id>"}
+GET  http://192.168.52.172:9996/bsai/core/analyzer/data?configVersion=<N>    Analyzer-Id: <id>
+```
+
+`N` — версия последних применённых настроек (0 — ещё не получали); `Analyzer-IP` — адрес сетевого интерфейса,
+через который виден сервер. Регистрация выполняется и тогда, когда включена только отправка событий. Пример ответа
+(любой ключ можно не передавать — значение не изменится; ответ можно обернуть в `{"data": {…}}`):
+
+```json
+{
+  "configVersion": 7, "analyzerId": "ceovibecoder", "cameraIds": ["camera0"],
+  "bsaiHost": "192.168.52.172", "bsaiPort": 9996, "bsaiHttpEvent": "/bsai/core/analyzer/event",
+  "bsaiHttpConnect": "/bsai/core/analyzer/connect", "bsaiAnalyzerData": "/bsai/core/analyzer/data",
+  "serverEnabled": true, "serverTimeout": 5.0,
+  "app": {"language": "ru", "autostart": true, "log_retention_days": 90, "tray_icon": "attention",
+          "tray_icon_color": "auto", "control_mode": "working"},
+  "sources": [{"source": "0", "params": {"cam_width": 640, "cam_height": 480, "fps": 15, "rotate": 0,
+               "flip": false, "backend": "auto"}}],
+  "processing": {"fps": 5.0, "idle_fps": 2.0, "gaze_fps": 2.5, "accelerator": "auto", "dx_offload": true,
+                 "dx_offload_load": 60, "cpu_cores": "auto", "nice": 10, "detect_threshold": 0.75,
+                 "min_face_size": 48, "recognition_threshold": 0.4},
+  "presence": {"lock_on_absence": true, "absence_timeout_s": 60, "leave_debounce_s": 2},
+  "authorized": {"lock_if_no_authorized": false, "timeout_s": 10},
+  "stranger": {"lock_on_stranger": false, "confirm_s": 2},
+  "lock": {"method": "auto", "custom_command": "", "relock_interval_s": 15},
+  "gaze": {"enabled": true, "t1_s": 5, "t2_s": 10, "t3_s": 15, "t4_s": 60, "return_debounce_s": 0.4,
+           "face_lost_is_away": true, "eyes_closed_is_away": true, "zone_margin": 4.0},
+  "alerts": {"border_width": 14, "border_color": "#ff0000", "blink_interval_ms": 450,
+             "sound": "builtin:beep", "sound_repeat_s": 1.5, "volume": 80},
+  "notify": {"save_snapshots": true,
+             "routes": {"lock_stranger": {"log": true, "email": false, "digest": true, "server": true}}},
+  "email": {"smtp_host": "smtp.example.ru", "smtp_port": 587, "security": "starttls", "username": "camai",
+            "password": "…", "sender": "camai@example.ru", "recipients": "it@example.ru"},
+  "schedule": {"mode": "daily", "daily_times": "09:00,18:00", "send_empty": false},
+  "modes": {"Ночная смена": {"gaze.t1_s": 3, "gaze.t2_s": 6, "presence.absence_timeout_s": 30}}
+}
+```
+
+* `app.control_mode` сначала применяет значения режима, затем — явно переданные параметры; `modes` заменяет
+  список пользовательских режимов целиком.
+* Ответ проверяется целиком: одно неверное значение (тип, диапазон, чужой `analyzerId`) — не применяется ничего,
+  событие `CONFIG_REJECTED`; иначе — `CONFIG_APPLIED`. Неизвестные ключи (например `hls`, `rtsp`) пропускаются и
+  перечисляются в журнале программы.
+* «Изменений нет» — ответ 204 / 304, пустое тело или тот же `configVersion`.
+* С сервера не меняются: имя и пароль администратора, база лиц, калибровка мониторов (зоны взгляда), флажок
+  «Получать настройки с сервера» и адрес сервера настроек.
+* Если сервер при запуске недоступен, запрос повторяется раз в 30 с в течение 5 минут.
 
 ## Файлы
 

@@ -5,8 +5,8 @@
      "timestamp": 1684381346000,
      "payload": {"person_id": "unknown", "temp": "", "mask": false}}
 
-* analyzerId — идентификатор устройства (из настроек; пусто — имя компьютера). В будущем может
-  приходить в файле настроек с сервера. Он же передаётся в заголовке запроса «Analyzer-Id».
+* analyzerId — идентификатор устройства (из настроек; пусто — имя компьютера). Он же передаётся в
+  заголовке запроса «Analyzer-Id». Настройки с сервера — eyetracker/remote_config.py.
 * eventType — тип события (EVENT_TYPES), cameraId — идентификатор камеры из настроек.
 * timestamp — время события в миллисекундах от 1970-01-01 UTC (как Date.now() в JavaScript).
 * payload.person_id — имя распознанного лица, «unknown» — лицо не из базы, «» — в событии нет лица
@@ -26,7 +26,6 @@ import socket
 import threading
 import time
 import urllib.error
-import urllib.request
 from pathlib import Path
 from typing import Dict, List, Optional, Tuple
 
@@ -70,6 +69,8 @@ EVENT_TYPES: Dict[Tuple[str, str], str] = {
     ("system", "camera_error"): "CAMERA_ERROR",
     ("system", "camera_restored"): "CAMERA_RESTORED",
     ("system", "server_queue_cleared"): "SERVER_QUEUE_CLEARED",
+    ("system", "config_applied"): "CONFIG_APPLIED",
+    ("system", "config_rejected"): "CONFIG_REJECTED",
 }
 TEST_EVENT_TYPE = "TEST_EVENT"
 
@@ -126,22 +127,56 @@ def example_request(cfg) -> str:
             + json.dumps(msg, ensure_ascii=False, indent=4))
 
 
+class HttpStatusError(OSError):
+    """Сервер ответил кодом не 2xx."""
+
+    def __init__(self, code: int, reason: str):
+        super().__init__(f"HTTP {code} {reason}")
+        self.code, self.reason = code, reason
+
+
+def request(method: str, url: str, headers: Dict[str, str], body: Optional[bytes] = None,
+            timeout: float = 5.0, limit: int = 65536) -> Tuple[int, bytes]:
+    """HTTP-запрос с заголовками в точности как заданы (urllib переписывает «Analyzer-Id» в
+    «Analyzer-id»; по стандарту регистр не важен, но не все серверы так считают).
+    Системный прокси не используется — сервер обычно в локальной сети. → (код, тело);
+    HttpStatusError — если код не 2xx (кроме 304)."""
+    import http.client
+    from urllib.parse import urlsplit
+
+    u = urlsplit(url)
+    if u.scheme not in ("http", "https") or not u.hostname:
+        raise ValueError(f"bad url: {url}")
+    cls = http.client.HTTPSConnection if u.scheme == "https" else http.client.HTTPConnection
+    conn = cls(u.hostname, u.port, timeout=timeout)
+    try:
+        conn.putrequest(method, (u.path or "/") + ("?" + u.query if u.query else ""), skip_accept_encoding=True)
+        for k, v in headers.items():
+            conn.putheader(k, v)
+        if body is not None:
+            conn.putheader("Content-Length", str(len(body)))
+        conn.endheaders(body)
+        resp = conn.getresponse()
+        data = resp.read(limit + 1)
+        if not (200 <= resp.status < 300 or resp.status == 304):
+            raise HttpStatusError(resp.status, resp.reason)
+        return resp.status, data
+    finally:
+        conn.close()
+
+
 def post(url: str, message: dict, timeout: float) -> None:
     """Отправить одно сообщение; исключение — если сервер не принял его."""
     body = json.dumps(message, ensure_ascii=False).encode("utf-8")
-    req = urllib.request.Request(url, data=body, method="POST",
-                                 headers={"Content-Type": "application/json; charset=utf-8",
-                                          "Accept": "application/json, */*",
-                                          "Analyzer-Id": message["analyzerId"]})
-    # сервер обычно в локальной сети: системный прокси (http_proxy) не используется
-    opener = urllib.request.build_opener(urllib.request.ProxyHandler({}))
-    with opener.open(req, timeout=timeout) as resp:
-        resp.read(65536)
-        if not 200 <= resp.status < 300:
-            raise urllib.error.HTTPError(url, resp.status, resp.reason, resp.headers, None)
+    request("POST", url, {"Content-Type": "application/json; charset=utf-8", "Accept": "application/json, */*",
+                          "Analyzer-Id": message["analyzerId"]}, body, timeout)
 
 
 def describe_error(exc: BaseException) -> str:
+    if isinstance(exc, HttpStatusError):
+        return str(exc)
+    if isinstance(exc, socket.timeout):
+        return "timeout"
     if isinstance(exc, urllib.error.HTTPError):
         return f"HTTP {exc.code} {exc.reason}"
     if isinstance(exc, urllib.error.URLError):

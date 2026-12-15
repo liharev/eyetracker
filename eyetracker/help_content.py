@@ -28,6 +28,24 @@ H = HelpItem
 # Что нового: (версия, ru, en) — от новой к старой. Первая запись обязана совпадать с номером версии
 # программы (проверяет tests/test_help.py): справка обновляется с каждым выпуском.
 RELEASES: List[Tuple[str, str, str]] = [
+    ("1.11.0",
+     "• Получение настроек с сервера (страница «Сервер событий», «Получать настройки с сервера»): при запуске "
+     "программы и по кнопке «Получить настройки сейчас». Принимаются все настраиваемые параметры, кроме имени и "
+     "пароля администратора, базы лиц и калибровки мониторов; ответ проверяется целиком. При адресе http:// — "
+     "красное предупреждение, что настройки идут без шифрования.\n"
+     "• Регистрация на сервере (…/analyzer/connect) при запуске — и тогда, когда включена только отправка "
+     "событий.\n"
+     "• Новые события CONFIG_APPLIED и CONFIG_REJECTED.\n"
+     "• Во время паузы контроля в Настройках и трее не показываются устаревшие данные о людях, взгляде и "
+     "скорости обработки; нейросети на паузе не работают.",
+     "• Getting settings from the server (“Event Server” page, “Get settings from the server”): at program "
+     "startup and with the “Get Settings Now” button. All configurable parameters are accepted except the "
+     "administrator name and password, the face database and monitor calibration; the response is checked as a "
+     "whole. With an http:// address a red warning says the settings travel unencrypted.\n"
+     "• Registration on the server (…/analyzer/connect) at startup — also when only sending events is on.\n"
+     "• New CONFIG_APPLIED and CONFIG_REJECTED events.\n"
+     "• While monitoring is paused, Settings and the tray no longer show stale data about people, gaze and "
+     "processing speed; neural networks do not run while paused."),
     ("1.10.1",
      "• Во время паузы контроля в Настройках и в трее больше не показываются последние данные «до паузы»: кто "
      "перед экраном, куда направлен взгляд и скорость обработки. Вместо них — «не анализируется (пауза)».\n"
@@ -511,9 +529,11 @@ SECTIONS: List[Tuple[str, str, str, List[HelpItem]]] = [
      ]),
     ("Сервер событий",
      "Отправка событий на сервер: каждое событие — отдельный запрос HTTP POST в формате JSON с "
-     "идентификаторами устройства и камеры, типом события, временем, именем лица, температурой и маской.",
+     "идентификаторами устройства и камеры, типом события, временем, именем лица, температурой и маской. "
+     "Здесь же — получение настроек программы с сервера.",
      "Sending events to a server: each event is a separate HTTP POST request in JSON format with the device "
-     "and camera identifiers, event type, time, face name, temperature and mask.",
+     "and camera identifiers, event type, time, face name, temperature and mask. Also getting the program "
+     "settings from the server.",
      [
          H("Отправлять события на сервер",
            "Включает отправку. Какие события отправлять, задаётся столбцом «На сервер» на странице "
@@ -559,6 +579,44 @@ SECTIONS: List[Tuple[str, str, str, List[HelpItem]]] = [
            "Deletes events that could not be sent yet (for example, while the server was unavailable): they "
            "will not be sent. The events stay in the program log; clearing is recorded in the log. The same "
            "button is in the message about the unavailable server on the “Status” page."),
+         H("Получать настройки с сервера",
+           "Программа сама запрашивает настройки у сервера — при запуске и по кнопке «Получить настройки "
+           "сейчас»: регистрация POST …/bsai/core/analyzer/connect (заголовки Analyzer-Id и Analyzer-IP — адрес "
+           "этого компьютера в сети сервера), затем GET …/bsai/core/analyzer/data?configVersion=N (N — версия "
+           "последних применённых настроек, 0 — ещё не получали). Если сервер при запуске недоступен, запрос "
+           "повторяется раз в 30 с в течение 5 минут. Ответ проверяется целиком: если хоть одно значение "
+           "неверное, не применяется ничего (событие CONFIG_REJECTED); иначе — CONFIG_APPLIED. Параметры, "
+           "которых нет в ответе, не меняются. С сервера не меняются имя и пароль администратора, база лиц, "
+           "калибровка мониторов и сами настройки получения. Регистрация на сервере событий выполняется при "
+           "запуске и тогда, когда включена только отправка событий.",
+           "The program requests its settings from the server itself — at startup and with the “Get Settings "
+           "Now” button: registration POST …/bsai/core/analyzer/connect (Analyzer-Id and Analyzer-IP headers — "
+           "this computer's address on the server's network), then GET "
+           "…/bsai/core/analyzer/data?configVersion=N (N is the version of the last applied settings, 0 — none "
+           "yet). If the server is unavailable at startup, the request is repeated every 30 s for 5 minutes. "
+           "The response is checked as a whole: if any value is invalid, nothing is applied (CONFIG_REJECTED "
+           "event); otherwise CONFIG_APPLIED. Parameters missing from the response are not changed. The server "
+           "cannot change the administrator name and password, the face database, monitor calibration or the "
+           "settings retrieval options themselves. Registration on the event server is done at startup also "
+           "when only sending events is on.",
+           "server.config_enabled", "config_on"),
+         H("Адрес сервера настроек:",
+           "Например http://192.168.52.172:9996 (пути /bsai/core/analyzer/connect и …/data добавляются сами). "
+           "Пусто — тот же сервер, что для событий. При адресе http:// настройки идут без шифрования, и в сети "
+           "их могут подменить — об этом предупреждает красное сообщение под полем.",
+           "For example http://192.168.52.172:9996 (the /bsai/core/analyzer/connect and …/data paths are added "
+           "automatically). Empty — the same server as for events. With an http:// address the settings travel "
+           "unencrypted and can be tampered with on the network — the red message under the field warns about "
+           "this.",
+           "server.config_url", "config_url"),
+         H("Получить настройки сейчас",
+           "Сохраняет изменения в окне, затем регистрируется на сервере и запрашивает настройки. Если они "
+           "применены, поля окна обновляются.",
+           "Saves the changes in the window, then registers on the server and requests the settings. If they "
+           "are applied, the window fields are updated."),
+         H("Последнее обращение:",
+           "Когда программа последний раз обращалась к серверу настроек и чем это закончилось.",
+           "When the program last contacted the settings server and how it ended."),
      ]),
     ("Журнал событий",
      "События, записанные согласно странице «Уведомления».",

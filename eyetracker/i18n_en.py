@@ -1065,4 +1065,38 @@ EN = {
         "Clear",
     "Эти события не будут отправлены на сервер. В журнале программы они останутся.":
         "These events will not be sent to the server. They stay in the program log.",
+    # получение настроек с сервера
+    "lock.method=custom без lock.custom_command": "lock.method=custom without lock.custom_command",
+    "Адрес сервера настроек:": "Settings server address:",
+    "Настройки на сервере не изменились (версия {v})": "The settings on the server have not changed (version {v})",
+    "Настройки передаются без шифрования (http://) — в сети их могут подменить\n(например, отключить блокировку экрана). Используйте https:// или доверенную сеть.":
+        "Settings travel unencrypted (http://) — they can be tampered with on the network\n"
+        "(for example, to turn off screen locking). Use https:// or a trusted network.",
+    "Настройки с сервера (версия {v}) совпадают с текущими": "The settings from the server (version {v}) match the current ones",
+    "Настройки с сервера отклонены: {reason}": "Settings from the server rejected: {reason}",
+    "Настройки с сервера применены (версия {v}, изменено параметров: {n})":
+        "Settings from the server applied (version {v}, parameters changed: {n})",
+    "Получать настройки с сервера": "Get settings from the server",
+    "Получение настроек": "Getting Settings",
+    "Получение настроек с сервера выключено.": "Getting settings from the server is off.",
+    "Получить настройки сейчас": "Get Settings Now",
+    "Последнее обращение:": "Last contact:",
+    "При запуске программы и по кнопке ниже: регистрация (POST …/analyzer/connect) и запрос настроек (GET …/analyzer/data). Не меняются с сервера: имя и пароль администратора, база лиц, калибровка мониторов и сами настройки получения.":
+        "At program startup and with the button below: registration (POST …/analyzer/connect) and a settings "
+        "request (GET …/analyzer/data). The server cannot change the administrator name and password, the face "
+        "database, monitor calibration or the retrieval options themselves.",
+    "Пусто — тот же сервер, что для событий.": "Empty — the same server as for events.",
+    "Регистрация на сервере выполнена": "Registered on the server",
+    "Укажите адрес сервера настроек (или сервера событий), например http://192.168.52.172:9996.":
+        "Enter the settings server (or event server) address, for example http://192.168.52.172:9996.",
+    "настройки для другого устройства: analyzerId={aid}": "settings for another device: analyzerId={aid}",
+    "настройки не получены: {err}": "settings not received: {err}",
+    "не указан bsaiHost": "bsaiHost is not specified",
+    "не указан адрес сервера настроек": "the settings server address is not specified",
+    "неверное значение {name}: {value}": "invalid value {name}: {value}",
+    "неверный размер или частота кадров камеры": "invalid camera frame size or rate",
+    "ответ сервера слишком большой": "the server response is too large",
+    "ответ сервера — не JSON": "the server response is not JSON",
+    "ответ сервера — не объект JSON": "the server response is not a JSON object",
+    "регистрация на {base} не выполнена: {err}": "registration on {base} failed: {err}",
 }

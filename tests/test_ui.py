@@ -149,3 +149,33 @@ def test_tray_text_hides_stale_data_while_paused():
     text = TrayApp.status_text(fake, st)
     assert text.startswith(i18n.tr("Пауза ({n} мин)", n=2)) and "A" not in text.replace("Пауза", "")
     assert i18n.tr("взгляд: {state}", state=i18n.tr("на экране")) not in text
+
+
+def test_server_config_page(qapp):
+    from eyetracker.ui import kde
+    from eyetracker.ui.settings import SettingsDialog
+    app = _App()
+    app.applied = []
+    app.apply_config = lambda c, source="admin": app.applied.append(c)
+    app.start_remote_sync = lambda manual=False, register_only=False: app.applied.append("sync") or True
+    dlg = SettingsDialog(app, page="server")
+    assert not dlg.config_url.isEnabled() and not dlg.config_btn.isEnabled() and dlg.config_warn.isHidden()
+    dlg.config_on.setChecked(True)
+    assert dlg.config_url.isEnabled() and dlg.server_analyzer.isEnabled() and not dlg.server_camera.isEnabled()
+    # нет ни адреса событий, ни адреса настроек — сохранить нельзя
+    assert dlg._apply() is False and dlg.pages["server"].message.kind == kde.MessageWidget.ERROR
+    dlg.server_url.setText("http://192.168.52.172:9996/bsai/core/analyzer/event")
+    assert dlg.config_url.placeholderText() == "http://192.168.52.172:9996"
+    assert not dlg.config_warn.isHidden()      # http — без шифрования: красное предупреждение
+    dlg.config_url.setText("https://cfg.example:8443")
+    assert dlg.config_warn.isHidden()
+    dlg.config_url.setText("")
+    dlg._fetch_config()          # сначала сохраняет окно, затем запрос
+    c = app.applied[0]
+    assert c.server.config_enabled and c.server.config_url == "" and app.applied[1] == "sync"
+    app.cfg = c
+    app.cfg.gaze.t1_s = 7.0
+    app.remote_state = "15.12 10:00 — ok"
+    dlg.remote_finished(True, "ok", reload=True)
+    assert dlg.t1.value() == 7.0 and dlg.config_state.text() == "15.12 10:00 — ok"
+    dlg.done(0)

@@ -213,6 +213,12 @@ class ServerConfig:
     analyzer_id: str = ""              # идентификатор устройства; пусто — имя компьютера
     camera_id: str = "camera0"         # идентификатор камеры
     timeout_s: float = 5.0
+    # получение настроек с сервера (eyetracker.remote_config): при запуске и по кнопке
+    config_enabled: bool = False
+    config_url: str = ""               # адрес сервера настроек; пусто — как у сервера событий
+    config_version: int = 0            # версия последних применённых настроек с сервера
+    connect_path: str = "/bsai/core/analyzer/connect"
+    data_path: str = "/bsai/core/analyzer/data"
 
 
 @dataclass
@@ -311,6 +317,11 @@ class Config:
         self.server.analyzer_id = self.server.analyzer_id.strip()
         self.server.camera_id = self.server.camera_id.strip() or "camera0"
         self.server.timeout_s = min(60.0, max(1.0, float(self.server.timeout_s)))
+        self.server.config_url = self.server.config_url.strip()
+        self.server.config_version = max(0, int(self.server.config_version))
+        for attr, default in (("connect_path", "/bsai/core/analyzer/connect"), ("data_path", "/bsai/core/analyzer/data")):
+            if not str(getattr(self.server, attr)).startswith("/"):
+                setattr(self.server, attr, default)
         for route in self.notify.routes.values():
             if route.digest:
                 route.log = True  # отчёт по расписанию строится из журнала

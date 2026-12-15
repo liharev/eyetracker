@@ -5,10 +5,12 @@ import getpass
 import logging
 import shutil
 import subprocess
+import threading
 import time
+from datetime import datetime
 from typing import Optional
 
-from . import APP_ID, auth, autostart, i18n, icons, paths, theme
+from . import APP_ID, auth, autostart, i18n, icons, paths, remote_config, theme
 from . import monitors as mon
 from . import sound as sound_mod
 from .config import Config, ConfigStore
@@ -34,6 +36,7 @@ class _Bridge(QtCore.QObject):
     status = Signal(object)
     stage = Signal(int)
     event = Signal(object)
+    remote = Signal(object, bool)   # (remote_config.SyncResult, по кнопке ли)
 
 
 class TrayApp(QtCore.QObject):
@@ -65,6 +68,9 @@ class TrayApp(QtCore.QObject):
         self.bridge = _Bridge()
         self.bridge.status.connect(self._on_status)
         self.bridge.stage.connect(self._on_stage)
+        self.bridge.remote.connect(self._on_remote)
+        self.remote_state = ""              # итог последнего обращения к серверу настроек (для окна)
+        self._remote_cancel: Optional[threading.Event] = None
         self.engine.on_status = self.bridge.status.emit
         self.engine.on_gaze_stage = self.bridge.stage.emit
         self._stage = GazeStage.NORMAL
@@ -111,6 +117,7 @@ class TrayApp(QtCore.QObject):
         self.scheduler.start()
         self.server.start()
         self._daily()
+        self.start_remote_sync()    # регистрация на сервере и (если разрешено) получение настроек
         self.publish_system("app_started", tr("{app} запущен (Qt: {qt})", app=app_name(), qt=QT_API))
         # мониторы: отслеживание изменений и калибровка зоны взгляда для каждого
         from .ui.screens import ScreenWatcher, current_screens
@@ -233,6 +240,8 @@ class TrayApp(QtCore.QObject):
             self._settings.reload_monitors()
 
     def shutdown(self) -> None:
+        if self._remote_cancel is not None:
+            self._remote_cancel.set()
         self.publish_system("app_stopped", tr("{app} остановлен", app=app_name()))
         self.sound.stop()
         self.overlay.set_state(False, False)
@@ -252,7 +261,8 @@ class TrayApp(QtCore.QObject):
     def save_config(self) -> None:
         self.config_store.save(self.cfg)
 
-    def apply_config(self, cfg: Config) -> None:
+    def apply_config(self, cfg: Config, source: str = "admin") -> None:
+        """Применить настройки. source: admin — из окна программы, server — получены с сервера."""
         old = self.cfg
         self.cfg = cfg.copy()
         self.save_config()
@@ -275,12 +285,84 @@ class TrayApp(QtCore.QObject):
             autostart.set_enabled(self.cfg.general.autostart, self._black)
         except OSError as exc:
             log.warning("Автозапуск: %s", exc)
-        self.publish_system("settings_changed", tr("Настройки изменены администратором"))
+        if source == "admin":
+            self.publish_system("settings_changed", tr("Настройки изменены администратором"))
+            o, n = old.server, self.cfg.server
+            if n.enabled and n.url and (not o.enabled or o.url != n.url or o.analyzer_id != n.analyzer_id):
+                self.start_remote_sync(register_only=True)   # новый сервер событий — регистрация на нём
         if hasattr(self, "watcher"):
             res = self.update_monitors()
             if self.cfg.gaze.enabled and not old.gaze.enabled and res.suspended:
                 QtCore.QTimer.singleShot(800, self.prompt_calibration)   # контроль взгляда только что включён
         self.refresh_gaze_outputs()
+
+    # ------------------------------------------------------ сервер настроек
+    def start_remote_sync(self, manual: bool = False, register_only: bool = False) -> bool:
+        """Регистрация на сервере (событий и/или настроек) и получение настроек — в отдельном потоке.
+        При запуске программы недоступный сервер опрашивается повторно (сеть могла ещё не подняться):
+        раз в 30 с, не дольше 5 минут. → False, если обращаться не к чему."""
+        cfg = self.cfg.copy()
+        fetch = cfg.server.config_enabled and not register_only
+        if not fetch and not (cfg.server.enabled and remote_config.base_of(cfg.server.url)):
+            return False
+        if self._remote_cancel is not None:
+            self._remote_cancel.set()        # предыдущее обращение (повторы при запуске) больше не нужно
+        cancel = self._remote_cancel = threading.Event()
+
+        def run():
+            deadline = time.monotonic() + remote_config.RETRY_FOR_S
+            while True:
+                res = remote_config.sync(cfg, fetch)
+                if cancel.is_set():
+                    return
+                if res.ok or manual or time.monotonic() > deadline:
+                    break
+                log.info("Сервер недоступен (%s), повтор через %d с", res.error, remote_config.RETRY_S)
+                if cancel.wait(remote_config.RETRY_S):
+                    return
+            self.bridge.remote.emit(res, manual)
+        threading.Thread(target=run, name="server-config", daemon=True).start()
+        return True
+
+    def _on_remote(self, res: "remote_config.SyncResult", manual: bool) -> None:
+        ok, text = True, ""
+        if res.data is not None:
+            try:
+                applied = remote_config.apply_remote(self.cfg, res.data)
+            except remote_config.RemoteConfigError as exc:
+                res.rejected = str(exc)
+            else:
+                if applied.ignored:
+                    log.info("Настройки с сервера: пропущены неизвестные параметры: %s", ", ".join(applied.ignored))
+                ver = applied.version if applied.version is not None else "—"
+                if applied.changed:
+                    log.info("Настройки с сервера (версия %s): изменены %s", ver, ", ".join(applied.changed))
+                    self.apply_config(applied.cfg, source="server")
+                    text = tr("Настройки с сервера применены (версия {v}, изменено параметров: {n})",
+                              v=ver, n=len(applied.changed))
+                    self.publish_system("config_applied", text, {"version": applied.version,
+                                                                 "changed": applied.changed[:100]})
+                else:
+                    self.cfg = applied.cfg          # запоминается только версия
+                    self.save_config()
+                    text = tr("Настройки с сервера (версия {v}) совпадают с текущими", v=ver)
+        if res.rejected:
+            ok = False
+            text = tr("Настройки с сервера отклонены: {reason}", reason=res.rejected)
+            log.warning("%s", text)
+            self.publish_system("config_rejected", text, {"reason": res.rejected})
+        elif res.unchanged:
+            text = tr("Настройки на сервере не изменились (версия {v})", v=self.cfg.server.config_version)
+        if res.error:
+            ok = False
+            text = (text + "; " if text else "") + res.error
+            log.warning("Сервер настроек: %s", res.error)
+        if not text and res.registered:
+            text = tr("Регистрация на сервере выполнена")
+        if text:
+            self.remote_state = datetime.now().strftime("%d.%m %H:%M") + " — " + text
+        if self._settings is not None:
+            self._settings.remote_finished(ok, text, reload=res.data is not None and ok)
 
     def publish_system(self, etype: str, message: str, details: Optional[dict] = None) -> None:
         self.dispatcher.publish(Event("system", etype, message, details or {}))

@@ -580,12 +580,81 @@ class SettingsDialog(QtWidgets.QDialog):
         f.addRow(tr("Состояние:"), self.server_state)
         self.server_clear_btn = kde.button(tr("Очистить очередь…"), "edit-clear-history", self._clear_server_queue)
         f.addRow("", kde.hbox(self.server_clear_btn))
+
+        kde.add_section(f, tr("Получение настроек"))
+        self.config_on = QtWidgets.QCheckBox(tr("Получать настройки с сервера"))
+        f.addRow("", self.config_on)
+        kde.add_hint(f, tr("При запуске программы и по кнопке ниже: регистрация (POST …/analyzer/connect) и запрос "
+                           "настроек (GET …/analyzer/data). Не меняются с сервера: имя и пароль администратора, "
+                           "база лиц, калибровка мониторов и сами настройки получения."))
+        self.config_url = QtWidgets.QLineEdit()
+        f.addRow(tr("Адрес сервера настроек:"), self.config_url)
+        # красное предупреждение под адресом: настройки по http:// можно подменить в сети
+        self.config_warn = QtWidgets.QLabel(tr(
+            "Настройки передаются без шифрования (http://) — в сети их могут подменить\n"
+            "(например, отключить блокировку экрана). Используйте https:// или доверенную сеть."))
+        pal = self.config_warn.palette()
+        pal.setColor(QtGui.QPalette.ColorRole.WindowText, kde.scheme_color("negative"))
+        self.config_warn.setPalette(pal)
+        self.config_warn.hide()
+        f.addRow("", self.config_warn)
+        kde.add_hint(f, tr("Пусто — тот же сервер, что для событий."))
+        self.config_btn = kde.button(tr("Получить настройки сейчас"), "download", self._fetch_config)
+        f.addRow("", kde.hbox(self.config_btn))
+        self.config_state = kde.value_label("—")
+        f.addRow(tr("Последнее обращение:"), self.config_state)
+
         self.server_on.toggled.connect(self._server_toggled)
+        self.config_on.toggled.connect(self._server_toggled)
+        self.server_url.textChanged.connect(self._config_addr_changed)
+        self.config_url.textChanged.connect(self._config_addr_changed)
         return w
 
-    def _server_toggled(self, on: bool) -> None:
-        for w in (self.server_url, self.server_analyzer, self.server_camera):
-            w.setEnabled(on)
+    def _server_toggled(self, *_) -> None:
+        on, cfg_on = self.server_on.isChecked(), self.config_on.isChecked()
+        self.server_camera.setEnabled(on)
+        # адрес сервера событий — ещё и адрес настроек по умолчанию; идентификатор нужен обоим
+        for w in (self.server_url, self.server_analyzer):
+            w.setEnabled(on or cfg_on)
+        self.config_url.setEnabled(cfg_on)
+        self.config_btn.setEnabled(cfg_on)
+        self._config_addr_changed()
+
+    def _config_addr_changed(self, *_) -> None:
+        from .. import remote_config
+
+        base = remote_config.base_of(self.server_url.text())
+        self.config_url.setPlaceholderText(base or "http://192.168.52.172:9996")
+        srv = self._collect_server()
+        self.config_warn.setVisible(self.config_on.isChecked() and remote_config.insecure(srv))
+
+    def _collect_server(self):
+        srv = copy.deepcopy(self.cfg.server)
+        srv.enabled = self.server_on.isChecked()
+        srv.url = self.server_url.text().strip()
+        srv.analyzer_id = self.server_analyzer.text().strip()
+        srv.camera_id = self.server_camera.text().strip() or "camera0"
+        srv.config_enabled = self.config_on.isChecked()
+        srv.config_url = self.config_url.text().strip()
+        return srv
+
+    def _fetch_config(self) -> None:
+        """«Получить настройки сейчас»: сначала сохраняются изменения в окне (в т.ч. адрес), затем запрос."""
+        if not self._apply():
+            return
+        if self.app.start_remote_sync(manual=True):
+            self._msg("server", kde.MessageWidget.INFORMATION, tr("Выполняется…"))
+        else:
+            self._msg("server", kde.MessageWidget.ERROR, tr("Получение настроек с сервера выключено."))
+
+    def remote_finished(self, ok: bool, text: str, reload: bool = False) -> None:
+        """Итог обращения к серверу настроек (вызывает программа). reload — поля окна обновить."""
+        if reload:
+            self.cfg = self.app.cfg.copy()
+            self._load()
+        self.config_state.setText(getattr(self.app, "remote_state", "") or "—")
+        if text:
+            self._msg("server", kde.MessageWidget.POSITIVE if ok else kde.MessageWidget.ERROR, text)
 
     def _page_journal(self) -> QtWidgets.QWidget:
         w = QtWidgets.QWidget()
@@ -863,7 +932,9 @@ class SettingsDialog(QtWidgets.QDialog):
         self.server_url.setText(c.server.url)
         self.server_analyzer.setText(c.server.analyzer_id)
         self.server_camera.setText(c.server.camera_id)
-        self._server_toggled(c.server.enabled)
+        self.config_on.setChecked(c.server.config_enabled)
+        self.config_url.setText(c.server.config_url)
+        self._server_toggled()
         s = c.schedule
         self.sched_mode.setCurrentIndex(max(0, self.sched_mode.findData(s.mode)))
         self.sched_interval.setValue(s.interval_min)
@@ -976,6 +1047,8 @@ class SettingsDialog(QtWidgets.QDialog):
         c.server.url = self.server_url.text().strip()
         c.server.analyzer_id = self.server_analyzer.text().strip()
         c.server.camera_id = self.server_camera.text().strip()
+        c.server.config_enabled = self.config_on.isChecked()
+        c.server.config_url = self.config_url.text().strip()
         s = c.schedule
         s.mode = self.sched_mode.currentData()
         s.interval_min = self.sched_interval.value()
@@ -998,7 +1071,12 @@ class SettingsDialog(QtWidgets.QDialog):
                 problem = ("notify", str(exc))
         if problem is None and c.server.enabled and not c.server.url.lower().startswith(("http://", "https://")):
             problem = ("server", tr("Укажите адрес сервера, например http://192.168.52.172:9996/bsai/core/analyzer/event."))
-        if problem is None and c.server.enabled:
+        if problem is None and c.server.config_enabled:
+            from .. import remote_config
+            if not remote_config.config_base(c.server):
+                problem = ("server", tr("Укажите адрес сервера настроек (или сервера событий), например "
+                                        "http://192.168.52.172:9996."))
+        if problem is None and (c.server.enabled or c.server.config_enabled):
             from ..server import valid_analyzer_id
             if not valid_analyzer_id(c.server.analyzer_id):
                 problem = ("server", tr("Идентификатор устройства — только латинские буквы, цифры и знаки . _ : @ - "
@@ -1107,6 +1185,7 @@ class SettingsDialog(QtWidgets.QDialog):
             self.sched_next.setText(self.app.scheduler.next_run.strftime("%Y-%m-%d %H:%M"))
         elif cur == "server":
             self.server_state.setText(self._server_text())
+            self.config_state.setText(getattr(self.app, "remote_state", "") or "—")
             srv = getattr(self.app, "server", None)
             self.server_clear_btn.setEnabled(bool(srv and srv.queued))
 
