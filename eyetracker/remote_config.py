@@ -97,12 +97,12 @@ def _analyzer_id(server) -> str:
 # ------------------------------------------------------------------ запросы
 def register(server, base: str) -> None:
     """POST …/connect; исключение — если сервер не принял регистрацию."""
-    from .server import request
+    from .server import JSON_TYPE, request
 
     url = base + (server.connect_path or CONNECT_PATH)
     aid = _analyzer_id(server)
     body = json.dumps({"Analyzer-Id": aid}).encode("utf-8")
-    request("POST", url, {"Content-Type": "application/json; charset=utf-8", "Accept": "application/json, */*",
+    request("POST", url, {"Content-Type": JSON_TYPE, "Accept": "application/json, */*",
                           "Analyzer-Id": aid, "Analyzer-IP": local_ip(url)}, body, server.timeout_s)
 
 
@@ -126,7 +126,15 @@ def fetch(server, base: str, version: int) -> Optional[dict]:
         raise RemoteConfigError(tr("ответ сервера — не JSON")) from None
     if not isinstance(data, dict):
         raise RemoteConfigError(tr("ответ сервера — не объект JSON"))
-    if "configVersion" not in data and isinstance(data.get("data"), dict):
+    if isinstance(data.get("config"), dict):
+        # ответ сервера BSAI: {"hashesVersion": 0, "configVersion": N, "config": {...}}
+        inner = dict(data["config"])
+        if not inner:
+            return None              # настроек для этого устройства на сервере нет
+        if "configVersion" in data:
+            inner.setdefault("configVersion", data["configVersion"])
+        data = inner
+    elif "configVersion" not in data and isinstance(data.get("data"), dict):
         data = data["data"]          # обёртка {"data": {...}}
     return data
 

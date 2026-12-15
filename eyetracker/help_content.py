@@ -28,6 +28,21 @@ H = HelpItem
 # Что нового: (версия, ru, en) — от новой к старой. Первая запись обязана совпадать с номером версии
 # программы (проверяет tests/test_help.py): справка обновляется с каждым выпуском.
 RELEASES: List[Tuple[str, str, str]] = [
+    ("1.11.1",
+     "• События снова принимаются сервером BSAI: заголовок запроса Content-Type теперь «application/json» без "
+     "«; charset=utf-8» — с этим параметром сервер не разбирал тело и отвечал «HTTP 400». Накопившиеся в "
+     "очереди события уйдут после обновления.\n"
+     "• В сообщении об ошибке сервера показывается его пояснение (например «Failed to parse analyzer event "
+     "(errorCode 118)»), а не только код HTTP.\n"
+     "• Настройки с сервера понимаются в его формате {\"configVersion\": N, \"config\": {…}}; пустой «config» — "
+     "изменений нет.",
+     "• The BSAI server accepts events again: the Content-Type request header is now “application/json” without "
+     "“; charset=utf-8” — with that parameter the server could not parse the body and answered “HTTP 400”. Events "
+     "accumulated in the queue are sent after the update.\n"
+     "• An error message from the server now shows its explanation (for example “Failed to parse analyzer event "
+     "(errorCode 118)”), not only the HTTP code.\n"
+     "• Settings from the server are understood in its format {\"configVersion\": N, \"config\": {…}}; an empty "
+     "“config” means no changes."),
     ("1.11.0",
      "• Получение настроек с сервера (страница «Сервер событий», «Получать настройки с сервера»): при запуске "
      "программы и по кнопке «Получить настройки сейчас». Принимаются все настраиваемые параметры, кроме имени и "

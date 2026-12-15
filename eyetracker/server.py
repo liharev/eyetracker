@@ -122,17 +122,37 @@ def example_request(cfg) -> str:
     u = urlsplit(cfg.url or "http://192.168.52.172:9996/bsai/core/analyzer/event")
     return (f"POST {u.path or '/'}{'?' + u.query if u.query else ''} HTTP/1.1\n"
             f"Host: {u.netloc}\n"
-            "Content-Type: application/json; charset=utf-8\n"
+            "Content-Type: application/json\n"
             f"Analyzer-Id: {msg['analyzerId']}\n\n"
             + json.dumps(msg, ensure_ascii=False, indent=4))
 
 
-class HttpStatusError(OSError):
-    """Сервер ответил кодом не 2xx."""
+# Только «application/json», без «; charset=utf-8»: сервер BSAI с параметром charset не разбирает тело
+# («Failed to parse analyzer event», HTTP 400). Тело JSON и так в UTF-8 (RFC 8259).
+JSON_TYPE = "application/json"
 
-    def __init__(self, code: int, reason: str):
-        super().__init__(f"HTTP {code} {reason}")
-        self.code, self.reason = code, reason
+
+class HttpStatusError(OSError):
+    """Сервер ответил кодом не 2xx; detail — пояснение из тела ответа (поле error / message), если есть."""
+
+    def __init__(self, code: int, reason: str, detail: str = ""):
+        text = f"HTTP {code} {reason}".strip()
+        super().__init__(f"{text}: {detail}" if detail else text)
+        self.code, self.reason, self.detail = code, reason, detail
+
+
+def _error_detail(body: bytes) -> str:
+    """Пояснение сервера из тела ответа с ошибкой: поле error/message (+ errorCode) или начало текста."""
+    text = body.decode("utf-8", errors="replace").strip()
+    try:
+        d = json.loads(text)
+    except ValueError:
+        return " ".join(text.split())[:200]
+    if not isinstance(d, dict):
+        return text[:200]
+    msg = str(d.get("message") or d.get("error") or "").strip()
+    code = d.get("errorCode")
+    return (f"{msg} (errorCode {code})" if code is not None and msg else msg)[:200]
 
 
 def request(method: str, url: str, headers: Dict[str, str], body: Optional[bytes] = None,
@@ -159,7 +179,7 @@ def request(method: str, url: str, headers: Dict[str, str], body: Optional[bytes
         resp = conn.getresponse()
         data = resp.read(limit + 1)
         if not (200 <= resp.status < 300 or resp.status == 304):
-            raise HttpStatusError(resp.status, resp.reason)
+            raise HttpStatusError(resp.status, resp.reason, _error_detail(data[:4096]))
         return resp.status, data
     finally:
         conn.close()
@@ -168,7 +188,7 @@ def request(method: str, url: str, headers: Dict[str, str], body: Optional[bytes
 def post(url: str, message: dict, timeout: float) -> None:
     """Отправить одно сообщение; исключение — если сервер не принял его."""
     body = json.dumps(message, ensure_ascii=False).encode("utf-8")
-    request("POST", url, {"Content-Type": "application/json; charset=utf-8", "Accept": "application/json, */*",
+    request("POST", url, {"Content-Type": JSON_TYPE, "Accept": "application/json, */*",
                           "Analyzer-Id": message["analyzerId"]}, body, timeout)
 
 

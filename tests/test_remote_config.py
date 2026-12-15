@@ -37,6 +37,12 @@ class _Bsai:
 
             def do_POST(self):
                 body = self.rfile.read(int(self.headers.get("Content-Length", 0)))
+                if self.headers.get("Content-Type") != "application/json":
+                    # как сервер BSAI: с «; charset=utf-8» тело не разбирается
+                    owner.requests.append(("POST", self.path, dict(self.headers), None))
+                    self._reply(400, {"status": 400, "error": "Bad Request — Failed to parse analyzer event (event)",
+                                      "errorCode": 118})
+                    return
                 owner.requests.append(("POST", self.path, dict(self.headers), json.loads(body or b"{}")))
                 self._reply(200, {"ok": True})
 
@@ -271,3 +277,27 @@ def test_connect_button(bsai):
     method, path, headers, body = bsai.requests[-1]
     assert path == "/bsai/core/analyzer/connect" and headers["Analyzer-Id"] == "ceovibecoder"
     dlg.done(0)
+
+
+def test_bsai_config_wrapper(bsai):
+    """Сервер BSAI отдаёт настройки как {"hashesVersion": 0, "configVersion": N, "config": {...}}."""
+    c = _cfg(bsai.base + "/bsai/core/analyzer/event")
+    c.server.config_enabled = True
+    bsai.response = (200, {"hashesVersion": 0, "configVersion": 0, "config": {}})
+    res = rc.sync(c, True)
+    assert res.ok and res.unchanged and res.data is None
+    bsai.response = (200, {"hashesVersion": 0, "configVersion": 9, "config": {"gaze": {"t1_s": 4}}})
+    res = rc.sync(c, True)
+    assert res.data == {"configVersion": 9, "gaze": {"t1_s": 4}}
+    a = rc.apply_remote(c, res.data)
+    assert a.version == 9 and a.cfg.gaze.t1_s == 4 and a.ignored == []
+
+
+def test_error_shows_server_text(bsai):
+    """В сообщении об ошибке — пояснение сервера из тела ответа, а не только «HTTP 400»."""
+    from eyetracker.server import describe_error, request
+    with pytest.raises(OSError) as e:
+        request("POST", bsai.base + "/bsai/core/analyzer/event", {"Content-Type": "application/json; charset=utf-8"},
+                b"{}")
+    text = describe_error(e.value)
+    assert text.startswith("HTTP 400") and "Failed to parse analyzer event" in text and "errorCode 118" in text
